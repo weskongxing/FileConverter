@@ -181,13 +181,37 @@ public sealed partial class App : Application
         Padding=new Thickness(16),CornerRadius=new CornerRadius(8),Child=body,
         Background=(Brush)Current.Resources["CardBackgroundFillColorDefaultBrush"],
         BorderBrush=(Brush)Current.Resources["CardStrokeColorDefaultBrush"],BorderThickness=new Thickness(1)};
-    static ScrollViewer Scroll(FrameworkElement body)=>new(){Content=body,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+    static ScrollViewer Scroll(FrameworkElement body)
+    {
+        var viewer=new ScrollViewer{Content=body,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+        viewer.Loaded+=(_,_)=>HideIdleBars(viewer);
+        return viewer;
+    }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DependencyObject,object> tracked=new();
+    static void HideIdleBars(DependencyObject root)
+    {
+        if(root is Microsoft.UI.Xaml.Controls.Primitives.ScrollBar bar && !tracked.TryGetValue(bar,out _)){
+            tracked.Add(bar,new object());
+            bar.Opacity=0;
+            var idle=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(850)};
+            void Reveal(){bar.Opacity=1;idle.Stop();idle.Start();}
+            idle.Tick+=(_,_)=>{idle.Stop();bar.Opacity=0;};
+            bar.PointerEntered+=(_,_)=>Reveal();
+            bar.PointerMoved+=(_,_)=>Reveal();
+            bar.ValueChanged+=(_,_)=>Reveal();
+            bar.Unloaded+=(_,_)=>{idle.Stop();bar.Opacity=0;};
+        }
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)HideIdleBars(VisualTreeHelper.GetChild(root,i));
+    }
     static Window Frame(string title,int width,int height,UIElement body)
     {
         var w=new Window{Title=title,ExtendsContentIntoTitleBar=true};
         var layout=new Grid();
         layout.RowDefinitions.Add(new(){Height=GridLength.Auto});layout.RowDefinitions.Add(new());
-        var header=WithIcon("\uE8EE",Text(title,13));header.Height=42;header.Margin=new Thickness(16,0,128,0);
+
+        var logo=new Image{Width=20,Height=20,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Logo.png")))};
+        var header=Row(new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={logo,Text(title,13)}});
+        w.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"App.ico"));header.Height=42;header.Margin=new Thickness(16,0,128,0);
         layout.Children.Add(header);w.SetTitleBar(header);
         Grid.SetRow((FrameworkElement)body,1);layout.Children.Add(body);w.Content=layout;
         var titleBar=w.AppWindow.TitleBar;
@@ -212,26 +236,45 @@ public sealed partial class App : Application
             page.Margin=new Thickness(28,20,28,32);
             string[] labels=["文件转换","任务中心","转换预设","设置","关于与帮助"];
             Symbol[] icons=[Symbol.Home,Symbol.List,Symbol.Library,Symbol.Setting,Symbol.Help];
-            for(int i=0;i<labels.Length;i++)nav.MenuItems.Add(new NavigationViewItem{Content=labels[i],Icon=new SymbolIcon(icons[i]),Tag=i});
-            nav.SelectionChanged+=(_,e)=>{if(e.SelectedItem is NavigationViewItem item)Render((int)item.Tag);};
+            for(int i=0;i<3;i++)nav.MenuItems.Add(new NavigationViewItem{Content=labels[i],Icon=new SymbolIcon(icons[i]),Tag=i});
+            var about=new NavigationViewItem{Content=labels[4],Icon=new SymbolIcon(icons[4]),Tag=4};
+            nav.FooterMenuItems.Add(about);
+            nav.FooterMenuItems.Add(new NavigationViewItem{Content=labels[3],Icon=new SymbolIcon(icons[3]),Tag=3});
+            NavigationViewItem last=null;
+            page.AllowDrop=true;
+            page.DragOver+=(_,e)=>{if(nav.SelectedItem is NavigationViewItem{Tag:0}&&e.DataView.Contains(StandardDataFormats.StorageItems))e.AcceptedOperation=DataPackageOperation.Copy;};
+            page.Drop+=async (_,e)=>{
+                if(nav.SelectedItem is not NavigationViewItem{Tag:0})return;
+                foreach(var file in await e.DataView.GetStorageItemsAsync())if(file is StorageFile f)inputs.Add(f.Path);
+                OpenMain(0);
+            };
+            nav.SelectionChanged+=(_,e)=>{
+                if(e.SelectedItem is not NavigationViewItem item)return;
+                if(item==about){nav.SelectedItem=last;About();return;}
+                if(item==last)return;
+                last=item;
+                Render((int)item.Tag);
+            };
             main=Frame("File Converter",1080,760,nav);
             main.AppWindow.Closing+=(_,e)=>{if(quitting)return;e.Cancel=true;main.AppWindow.Hide();FinishIfIdle();};
         }
-        var target=nav.MenuItems[index];
+        if(index==4){OpenMain(0);page.DispatcherQueue.TryEnqueue(About);return;}
+        var target=index==3?nav.FooterMenuItems[1]:nav.MenuItems[index];
         if(nav.SelectedItem==target)Render(index);else nav.SelectedItem=target;
         main.AppWindow.Show();main.Activate();
     }
     void Render(int index)
     {
         pageRefresh.Clear();page.Children.Clear();
-        page.Children.Add(Text(((NavigationViewItem)nav.MenuItems[index]).Content.ToString(),28));
+        page.Children.Add(Text(((NavigationViewItem)nav.SelectedItem).Content.ToString(),28));
         if(error!=null){page.Children.Add(new InfoBar{Title=error,Severity=InfoBarSeverity.Error,IsOpen=true});error=null;}
+        page.DispatcherQueue.TryEnqueue(()=>HideIdleBars(nav));
         switch(index){
             case 0:HomePage();break;
             case 1:JobsPage();break;
             case 2:Presets();break;
             case 3:Preferences();break;
-            case 4:About();break;
+
         }
     }
     async Task<string[]> Pick(bool xml=false)
@@ -240,52 +283,105 @@ public sealed partial class App : Application
         picker.FileTypeFilter.Add(xml?".xml":"*");
         return (await picker.PickMultipleFilesAsync()).Select(f=>f.Path).ToArray();
     }
+    bool aboutOpen;
+    readonly HashSet<string> custom=new(),collapsed=new();
+    void RemoveInputs(IEnumerable<string> files)
+    {
+        foreach(var file in files.ToArray()){
+            inputs.RemoveAll(x=>StringComparer.OrdinalIgnoreCase.Equals(x,file));
+            sessionOptions.Remove(file);preferred.Remove(file);custom.Remove(file);collapsed.Remove(file);
+        }
+    }
     void HomePage()
     {
         var groups=GroupFiles(cfg,inputs);
-        var selected=new List<(Group,ComboBox)>();
-        var drop=Column(12);
-        drop.HorizontalAlignment=HorizontalAlignment.Center;
-        drop.Children.Add(Glyph("\uE8E5",38));
-        var prompt=Text("将文件拖放到这里",21);prompt.HorizontalAlignment=HorizontalAlignment.Center;drop.Children.Add(prompt);
-        var hint=Text("图片、音视频和文档将按可用预设自动分组",13);hint.Opacity=.7;drop.Children.Add(hint);
-        var add=Button("＋  选择文件",async ()=>{inputs.AddRange(await Pick());Render(0);},true);
-        add.HorizontalAlignment=HorizontalAlignment.Center;drop.Children.Add(add);
-        var area=Card(drop);area.Padding=new Thickness(18,28,18,28);
-        area.AllowDrop=true;
-        area.DragOver+=(_,e)=>{if(e.DataView.Contains(StandardDataFormats.StorageItems))e.AcceptedOperation=DataPackageOperation.Copy;};
-        area.Drop+=async (_,e)=>{foreach(var file in await e.DataView.GetStorageItemsAsync())if(file is StorageFile f)inputs.Add(f.Path);Render(0);};
-        page.Children.Add(area);
-        if(groups.Count==0)Shortcuts();
+        var add=Button("＋  选择文件",async ()=>{inputs.AddRange(await Pick());OpenMain(0);},true);
+        if(groups.Count==0)
+        {
+            var drop=Column(12);
+            drop.HorizontalAlignment=HorizontalAlignment.Center;
+            drop.Children.Add(Glyph("\uE8E5",38));
+            var prompt=Text("将文件拖放到这里",21);prompt.HorizontalAlignment=HorizontalAlignment.Center;drop.Children.Add(prompt);
+            var hint=Text("图片、音视频和文档将按可用预设自动分组",13);hint.Opacity=.7;drop.Children.Add(hint);
+            add.HorizontalAlignment=HorizontalAlignment.Center;drop.Children.Add(add);
+            var area=Card(drop);area.Padding=new Thickness(18,28,18,28);
+            page.Children.Add(area);Shortcuts();return;
+        }
+        page.Children[0]=Row(Text("文件转换",28),add);
+        var jobs=new List<Func<Batch>>();
         foreach(var g in groups)
         {
-            var box=Column();
-            var select=new ComboBox{ItemsSource=g.Choices,DisplayMemberPath="FullName",SelectedIndex=g.Choices.Count>0?0:-1,MaxWidth=320};
-            string id=g.Files[0];
-            if(preferred.TryGetValue(id,out var choice)&&g.Choices.FirstOrDefault(p=>p.FullName==choice) is {} prior)select.SelectedItem=prior;
-            select.SelectionChanged+=(_,_)=>{if(select.SelectedItem is ConversionPreset p){preferred[id]=p.FullName;sessionOptions.Remove(id);}};
             var title=g.Choices.Count==0?"无兼容预设":g.Category switch{"Audio"=>"音频","Video"=>"视频","Image"=>"图片","Animated Image"=>"动图","Document"=>"文档",_=>"其他"};
-            var edit=Button("参数",()=>{if(select.SelectedItem is ConversionPreset p)ConfigureGroup(id,sessionOptions.GetValueOrDefault(id,p));});
-            edit.IsEnabled=g.Choices.Count>0;
-            box.Children.Add(Row(Text(title+"  ·  "+g.Files.Count,18),select,edit));
-            if(g.Choices.Count>0)selected.Add((g,select));
-            foreach(var f in g.Files)box.Children.Add(Row(Text(Path.GetFileName(f)),Button("移除",()=>{inputs.RemoveAll(x=>x==f);Render(0);})));
-            page.Children.Add(Card(box));
-        }
-        if(groups.Count>0)
-        {
-            var start=Button("开始转换",()=>{
-                foreach(var (group,box) in selected)
-                {
-                    var preset=(ConversionPreset)box.SelectedItem;
-                    if(sessionOptions.Remove(group.Files[0],out var custom)&&custom.FullName==preset.FullName)preset=custom;
-                    Submit(preset,group.Files);
-                    inputs.RemoveAll(f=>group.Files.Contains(f));
+            var items=Column(10);
+            var names=g.Choices.Select(p=>p.FullName).ToArray();
+            var common=new ComboBox{ItemsSource=names.Prepend("自定义").ToArray(),Width=145,IsEnabled=names.Length>0};
+            AutomationProperties.SetName(common,"本组目标格式");
+            var editors=new List<ComboBox>();
+            var values=new Dictionary<string,ConversionPreset>();
+            bool syncing=false;
+            var edit=Button("参数",()=>{
+                var distinct=values.Values.DistinctBy(p=>p.FullName).ToArray();
+                void Change(ConversionPreset p)=>Configure(p,true,v=>{
+                    foreach(var f in g.Files.Where(f=>values[f].FullName==p.FullName))sessionOptions[f]=values[f]=v;
+                });
+                if(distinct.Length==1)Change(distinct[0]);
+                else{
+                    var menu=new MenuFlyout();
+                    foreach(var preset in distinct){
+                        var option=new MenuFlyoutItem{Text=preset.FullName};
+                        option.Click+=(_,_)=>Change(preset);menu.Items.Add(option);
+                    }
+                    menu.ShowAt(common);
                 }
-                Render(0);
-            },true);
-            start.IsEnabled=selected.Count>0;
-            page.Children.Add(Row(Text("已选择 "+inputs.Distinct().Count()+" 个文件"),Button("清空",()=>{inputs.Clear();sessionOptions.Clear();preferred.Clear();Render(0);}),start));
+            });
+            edit.IsEnabled=names.Length>0;
+            var header=Row(Text(title+"  ·  "+g.Files.Count,17),common,edit,Button("移除全部",()=>{RemoveInputs(g.Files);Render(0);}));
+            foreach(var file in g.Files)
+            {
+                var label=Text(Path.GetFileName(file));ToolTipService.SetToolTip(label,file);
+                var remove=Button("移除",()=>{RemoveInputs([file]);Render(0);});
+                remove.Width=80;remove.Margin=new Thickness(0,0,44,0);
+                if(names.Length==0){items.Children.Add(Row(label,remove));continue;}
+                var choices=cfg.ConversionPresets.Where(p=>p.InputTypes.Contains(Extension(file))).ToArray();
+                var preset=choices.FirstOrDefault(p=>p.FullName==preferred.GetValueOrDefault(file))??g.Choices[0];
+                preferred[file]=preset.FullName;
+                values[file]=sessionOptions.TryGetValue(file,out var saved)&&saved.FullName==preset.FullName?saved:preset;
+                var select=new ComboBox{ItemsSource=choices.Select(p=>p.FullName).ToArray(),SelectedItem=preset.FullName,Width=145};
+                AutomationProperties.SetName(select,label.Text+" 目标格式");
+                editors.Add(select);
+                select.SelectionChanged+=(_,_)=>{
+                    if(syncing||select.SelectedItem is not string name||name==preferred[file])return;
+                    preferred[file]=name;values[file]=choices.First(p=>p.FullName==name);sessionOptions.Remove(file);
+                    custom.UnionWith(g.Files);common.SelectedIndex=0;
+                };
+                var options=Button("参数",()=>Configure(values[file],false,v=>sessionOptions[file]=values[file]=v));
+                items.Children.Add(Row(label,select,options,remove));
+            }
+            if(names.Length>0){
+                var first=preferred[g.Files[0]];
+                common.SelectedIndex=g.Files.Any(f=>custom.Contains(f)||preferred[f]!=first)?0:Array.IndexOf(names,first)+1;
+                common.SelectionChanged+=(_,_)=>{
+                    if(common.SelectedIndex<=0){custom.UnionWith(g.Files);return;}
+                    var p=g.Choices[common.SelectedIndex-1];
+                    syncing=true;
+                    try{
+                        custom.ExceptWith(g.Files);
+                        foreach(var f in g.Files){values[f]=p;preferred[f]=p.FullName;sessionOptions.Remove(f);}
+                        foreach(var box in editors)box.SelectedItem=p.FullName;
+                    }finally{syncing=false;}
+                };
+                jobs.Add(()=>new Batch(common.SelectedIndex==0?title+" · 自定义":(string)common.SelectedItem,g.Files.Select(f=>new Work(values[f],f)).ToArray()));
+            }
+            var section=new Expander{Header=header,Content=items,CornerRadius=new CornerRadius(10),IsExpanded=!g.Files.Any(collapsed.Contains),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+            section.Collapsed+=(_,_)=>collapsed.UnionWith(g.Files.Where(inputs.Contains));
+            section.Expanding+=(_,_)=>collapsed.ExceptWith(g.Files);
+            page.Children.Add(section);
         }
+        var start=Button("开始转换",()=>{
+            foreach(var make in jobs){var b=make();Submit(b);RemoveInputs(b.Items.Select(w=>w.Input));}
+            Render(0);
+        },true);
+        start.IsEnabled=jobs.Count>0;
+        page.Children.Add(Row(Text("已选择 "+groups.Sum(g=>g.Files.Count)+" 个文件"),Button("清空",()=>{RemoveInputs(inputs);Render(0);}),start));
     }
 }

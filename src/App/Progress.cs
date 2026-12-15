@@ -14,7 +14,10 @@ public sealed partial class App
 {
     void Submit(ConversionPreset preset,IEnumerable<string> files)
     {
-        var batch=new Batch(preset.FullName,files.Select(f=>new Work(preset,f)).ToArray());
+        Submit(new Batch(preset.FullName,files.Select(f=>new Work(preset,f)).ToArray()));
+    }
+    void Submit(Batch batch)
+    {
         batches.Add(batch);active=true;doneAt=null;
         foreach(var job in batch.Items)_=center.Submit(job);
         ShowProgress();
@@ -58,7 +61,7 @@ public sealed partial class App
             var items=Column(14);
             var title=Text("",16);
             var cancel=Button("取消组",()=>{foreach(var w in b.Items)w.Cancel();});
-            var expander=new Expander{Header=Row(title,cancel),Content=items,IsExpanded=true,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
+            var expander=new Expander{CornerRadius=new CornerRadius(10),Header=Row(title,cancel),Content=items,IsExpanded=true,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
             progress.Children.Add(expander);
             refresh.Add(()=>{var n=b.Items.Count(x=>x.Finished);title.Text=$"{b.Title}   {n} / {b.Items.Length}";cancel.IsEnabled=n<b.Items.Length;});
             foreach(var w in b.Items)
@@ -78,7 +81,8 @@ public sealed partial class App
                 });
             }
         }
-        background=false;tray?.Dispose();tray=null;
+        if(active)tray??=new Tray(monitor,ShowProgress,()=>OpenMain(1),ConfirmExit);
+        background=false;
         monitor.AppWindow.Show();monitor.Activate();
         if(!Running)UpdateRows();
     }
@@ -117,7 +121,7 @@ public sealed partial class App
             if((DateTime.UtcNow-doneAt.Value).TotalSeconds<Math.Max(background?2:0,cfg.DurationBetweenEndOfConversionsAndApplicationExit))return;
             monitor.AppWindow.Hide();
         }
-        timer.Stop();FinishIfIdle();
+        timer.Stop();tray?.Dispose();tray=null;background=false;FinishIfIdle();
     }
     void FinishIfIdle()
     {
@@ -129,7 +133,11 @@ public sealed partial class App
         if(Running)
         {
             tray??=new Tray(monitor,ShowProgress,()=>OpenMain(1),ConfirmExit);
-            if(!tray.Ready)return;
+            if(!tray.Ready){
+                tray.Dispose();tray=null;
+                totals.Text="托盘图标无法创建，转换将在此窗口继续。";
+                return;
+            }
             background=true;
         }
         monitor.AppWindow.Hide();FinishIfIdle();

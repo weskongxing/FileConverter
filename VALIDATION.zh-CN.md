@@ -1,5 +1,20 @@
 # File Converter 开发版验收记录
 
+## 2.2.1 开发版增量回归
+
+2026-12-16，Windows 11 x64。使用隔离配置，验证了单文件格式切换和整组重设、开关自动写入、关于弹窗、同一进度窗口接收两次转换、隐藏进度后继续转换 25 秒 MKV 并自动退出、MP4 完整解码。核心对照重新完成 76 项 XML、18 个同名输出和 17 种格式检查，下列原有差异仍适用。未实测资源管理器重启后的托盘恢复、所有弹出控件的滚动条和各类编码参数的逐项覆盖。
+
+在仓库根目录使用 Windows PowerShell 运行以下脚本。
+
+```powershell
+$exe=(Resolve-Path Installer/bin/full/FileConverter.exe).Path
+./tests/Pages.ps1 -Exe $exe -Screens "$pwd/artifacts/screens"
+./tests/Pages.ps1 -Exe $exe -Screens "$pwd/artifacts/screens" -Grouped
+./tests/Background.ps1 -Exe $exe
+```
+
+## 2.2.0 基线记录
+
 2026-12-15，Windows 11 x64 build 26300。基线为 Tichau/FileConverter 的 5dce6c0980635e3a6ae8d8acff235bcc9b1441a4。总体结论为开发版可运行，完整功能对齐尚未通过验收。
 
 ## 构建和依赖
@@ -36,7 +51,7 @@ dotnet run --project tests -c Release -- --office $sample
 - MSI 复测安装和卸载退出码均为 0。新版应用身份、经典注册和主程序已清除。开发身份目录下仍有空的系统元数据目录。正式签名未验证。
 - 未覆盖 Windows 10 实机、原版与新版双向安装顺序、升级回滚、硬件编码、实体光驱、全部长路径边界、占用和拒写、中途取消及全部源文件后处理。界面以中文为主，完整多语言、辅助功能及自动升级仍待完善。
 
-## 本次产物 SHA-256
+## 2.2.0 产物 SHA-256
 
 - FileConverter-x64.zip  `653254BFB875A415C939215DBF4BA11D1E9339F106625EDE668D6F751E9FF9E9`
 - FileConverter-x64.msi  `AB978F84EF65C99BD6B1E2EE17C6BD0BD5CC0CC709D85AD9F371855F13D622AE`

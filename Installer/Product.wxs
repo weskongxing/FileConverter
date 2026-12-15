@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
- <Package Name="File Converter" Manufacturer="weskongxing" Version="2.2.0" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
+ <Package Name="File Converter" Manufacturer="weskongxing" Version="2.2.1" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
   <MajorUpgrade DowngradeErrorMessage="A newer version of File Converter is installed."/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="medium"/>
   <StandardDirectory Id="LocalAppDataFolder">

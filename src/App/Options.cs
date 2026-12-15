@@ -45,6 +45,7 @@ public sealed partial class App
             if(bool.TryParse(value,out bool enabled))
             {
                 var edit=Toggle(null,enabled);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(edit,title);
                 container.Children.Add(Row(Text(title),edit));
                 getters[key]=()=>edit.IsOn.ToString();
             }
@@ -78,14 +79,14 @@ public sealed partial class App
 
     readonly Dictionary<string,ConversionPreset> sessionOptions=new();
     readonly Dictionary<string,string> preferred=new();
-    async void ConfigureGroup(string id, ConversionPreset preset)
+    async void Configure(ConversionPreset preset,bool group,Action<ConversionPreset> apply)
     {
         var panel=Column(12);
         var read=Editors(preset,panel);
         var dialog=new ContentDialog{Title=preset.FullName,Content=Scroll(panel),XamlRoot=page.XamlRoot,
-            PrimaryButtonText="应用到本组",CloseButtonText="返回",DefaultButton=ContentDialogButton.Primary};
+            PrimaryButtonText=group?"应用到本组":"应用",CloseButtonText="返回",DefaultButton=ContentDialogButton.Primary};
         dialog.PrimaryButtonClick+=(_,e)=>{
-            try{sessionOptions[id]=read();}
+            try{apply(read());}
             catch(Exception ex){e.Cancel=true;panel.Children.Insert(0,Text(ex.Message));}
         };
         await dialog.ShowAsync();
@@ -111,7 +112,7 @@ public sealed partial class App
                 var files=await Pick();if(files.Length==0)return;
                 inputs.AddRange(files);
                 foreach(var group in FileConverter.Services.SettingsService.GroupFiles(cfg,inputs))
-                    if(group.Choices.Contains(choice))preferred[group.Files[0]]=name;
+                    if(group.Choices.Contains(choice))foreach(var file in group.Files)preferred[file]=name;
                 Render(0);
             });
             action.Content=Row(content,new FontIcon{Glyph="\uE76C",FontSize=13});

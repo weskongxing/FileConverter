@@ -28,7 +28,7 @@ public sealed class Work
         if(Job?.CanCancel==true) Job.Cancel();
     }
 
-    internal async Task Execute(SemaphoreSlim limit,SemaphoreSlim optical)
+    internal async Task Execute(TaskCenter limit,SemaphoreSlim optical)
     {
         var ct=cancel.Token;
         try
@@ -82,11 +82,33 @@ public sealed class Work
 
 public sealed class TaskCenter
 {
-    readonly SemaphoreSlim limit;
+    readonly object gate=new();
+    int capacity,running;
+    TaskCompletionSource signal=new(TaskCreationOptions.RunContinuationsAsynchronously);
+    void Wake(){
+        var old=signal;
+        signal=new(TaskCreationOptions.RunContinuationsAsynchronously);
+        old.TrySetResult();
+    }
+    internal async Task WaitAsync(CancellationToken ct){
+        while(true){
+            Task changed;
+            lock(gate){
+                ct.ThrowIfCancellationRequested();
+                if(running<capacity){running++;return;}
+                changed=signal.Task;
+            }
+            await changed.WaitAsync(ct).ConfigureAwait(false);
+        }
+    }
+    internal void Release(){lock(gate){running--;Wake();}}
+    public void Resize(int parallelism){
+        lock(gate){capacity=parallelism>0?parallelism:Math.Max(1,Environment.ProcessorCount/2);Wake();}
+    }
     readonly SemaphoreSlim optical=new(1);
     public TaskCenter(int parallelism)
     {
-        limit=new(parallelism>0?parallelism:Math.Max(1,Environment.ProcessorCount/2));
+        Resize(parallelism);
     }
-    public Task Submit(Work job)=>Task.Run(()=>job.Execute(limit,optical));
+    public Task Submit(Work job)=>Task.Run(()=>job.Execute(this,optical));
 }

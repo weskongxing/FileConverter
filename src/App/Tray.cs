@@ -21,6 +21,8 @@ sealed class Tray: IDisposable
     [DllImport("comctl32.dll")]static extern bool SetWindowSubclass(nint h,Hook cb,nuint id,nuint data);
     [DllImport("comctl32.dll")]static extern bool RemoveWindowSubclass(nint h,Hook cb,nuint id);
     [DllImport("comctl32.dll")]static extern nint DefSubclassProc(nint h,uint m,nint w,nint l);
+    [DllImport("user32.dll")]static extern uint RegisterWindowMessageW([MarshalAs(UnmanagedType.LPWStr)]string name);
+    [DllImport("user32.dll")]static extern bool DestroyIcon(nint icon);
     [DllImport("user32.dll")]static extern nint LoadIconW(nint h,int id);
     [DllImport("user32.dll")]static extern nint CreatePopupMenu();
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern bool AppendMenuW(nint menu,uint flags,nuint id,string text);
@@ -28,13 +30,20 @@ sealed class Tray: IDisposable
     [DllImport("user32.dll")]static extern int TrackPopupMenu(nint menu,uint flags,int x,int y,int reserved,nint h,nint rect);
     [DllImport("user32.dll")]static extern bool DestroyMenu(nint menu);
     [DllImport("user32.dll")]static extern bool SetForegroundWindow(nint h);
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern uint ExtractIconExW(string path,int index,nint[] large,[Out] nint[] small,uint count);
+    readonly nint owned;
     Icon icon; readonly Hook hook;
     public bool Ready {get;}
     public Tray(Window window,Action open,Action tasks,Action cancel)
     {
         var h=WindowNative.GetWindowHandle(window);
-        icon=new(){size=(uint)Marshal.SizeOf<Icon>(),hwnd=h,id=1,flags=7,message=0x8041,image=LoadIconW(0,32512),tip="File Converter"};
+        var small=new nint[1];
+        ExtractIconExW(Environment.ProcessPath,0,null,small,1);
+        owned=small[0];
+        var restart=RegisterWindowMessageW("TaskbarCreated");
+        icon=new(){size=(uint)Marshal.SizeOf<Icon>(),hwnd=h,id=1,flags=7,message=0x8041,image=owned!=0?owned:LoadIconW(0,32512),tip="File Converter"};
         hook=(hw,m,w,l,id,d)=>{
+            if(m==restart && restart!=0){icon.flags=7;Shell_NotifyIconW(0,ref icon);}
             if(m!=icon.message)return DefSubclassProc(hw,m,w,l);
             if(l==0x202)window.DispatcherQueue.TryEnqueue(()=>open());
             if(l==0x205){
@@ -50,5 +59,5 @@ sealed class Tray: IDisposable
         Ready=SetWindowSubclass(h,hook,1,0)&&Shell_NotifyIconW(0,ref icon);
     }
     public void Notify(string message){icon.flags=16;icon.title="File Converter";icon.info=message;Shell_NotifyIconW(1,ref icon);}
-    public void Dispose(){Shell_NotifyIconW(2,ref icon);RemoveWindowSubclass(icon.hwnd,hook,1);}
+    public void Dispose(){Shell_NotifyIconW(2,ref icon);RemoveWindowSubclass(icon.hwnd,hook,1);if(owned!=0)DestroyIcon(owned);}
 }
