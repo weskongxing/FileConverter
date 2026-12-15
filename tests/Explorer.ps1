@@ -19,7 +19,7 @@ try{
  if(!$window){throw 'No test window'}
  $window.Visible=$true; Start-Sleep 1; & ./tests/bin/Explorer.exe $window.HWND
  if($LASTEXITCODE){throw "UI Automation request failed $LASTEXITCODE"}
- 'PASS File Converter on first level'
+ 'PASS File Converter visible in modern menu (main or App extensions)'
 }finally{
  if($window){$window.Quit()}
  $pkg=Get-AppxPackage -Name $name

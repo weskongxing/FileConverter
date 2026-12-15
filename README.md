@@ -6,7 +6,7 @@
 
 解压完整自包含目录，启动 FileConverter.exe。主页可添加不同格式的文件，按兼容预设分组转换。任务中心列出各批次，来自资源管理器的后续转换复用同一进度窗口。Office 转换需要对应的桌面应用。
 
-资源管理器集成需要安装 MSI。开发包使用临时测试签名，Windows 11 开发身份注册需要开发者模式。无需为运行解压版导入证书。独立身份为 `weskongxing.FileConverter`，配置位于 `%LOCALAPPDATA%\weskongxing\FileConverter`。请勿将测试包作为正式版本发布。
+资源管理器集成需要安装 MSI。Windows 11 现代右键菜单可在首层或“应用扩展”中显示 File Converter。支持自定义菜单的系统可在“设置 → 个性化”中调整位置。开发包使用临时测试签名，Windows 11 开发身份注册需要开发者模式。无需为运行解压版导入证书。独立身份为 `weskongxing.FileConverter`，配置位于 `%LOCALAPPDATA%\weskongxing\FileConverter`。请勿将测试包作为正式版本发布。
 
 ## 构建与验证
 

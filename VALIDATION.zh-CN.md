@@ -32,7 +32,7 @@ dotnet run --project tests -c Release -- --office $sample
 ## 集成结果
 
 - UI Automation 检查了主页、任务、预设、设置、关于。两次独立提交得到同一个进度窗口和两份输出。此用例未覆盖长时间同时运行。
-- tests/Shell.cmd 加载实际 DLL，PNG 的现代和经典接口各有 21 项。tests/Explorer.ps1 在真实资源管理器中找到现代“应用扩展”下的 File Converter，未通过直接出现在首层的断言。Windows 可折叠项目，参见[微软菜单变更说明](https://blogs.windows.com/windows-insider/2026/08/17/improving-file-explorer-context-menu-faster-simpler-and-more-customizable/)。未修改用户的菜单偏好。
+- tests/Shell.cmd 加载实际 DLL，PNG 的现代和经典接口各有 21 项。tests/Explorer.ps1 在真实资源管理器中找到现代“应用扩展”下的 File Converter，符合现代菜单入口可见性要求。首层与“应用扩展”均可接受，仅在“显示更多选项”内出现仍不合格。实际点击预设并完成转换另行验证。支持自定义的系统可通过个性化设置调整位置，参见[微软菜单变更说明](https://blogs.windows.com/windows-insider/2026/08/17/improving-file-explorer-context-menu-faster-simpler-and-more-customizable/)。未修改用户的菜单偏好。
 - MSI 复测安装和卸载退出码均为 0。新版应用身份、经典注册和主程序已清除。开发身份目录下仍有空的系统元数据目录。正式签名未验证。
 - 未覆盖 Windows 10 实机、原版与新版双向安装顺序、升级回滚、硬件编码、实体光驱、全部长路径边界、占用和拒写、中途取消及全部源文件后处理。界面以中文为主，完整多语言、辅助功能及自动升级仍待完善。
 

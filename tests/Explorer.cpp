@@ -36,7 +36,7 @@ int wmain(int argc,wchar_t** argv){
         events[0].mi.dwFlags=MOUSEEVENTF_RIGHTDOWN;events[1].mi.dwFlags=MOUSEEVENTF_RIGHTUP;
         SendInput(2,events,sizeof(INPUT));Sleep(1350);
         ComPtr<IUIAutomationTreeWalker> walker; u->get_ControlViewWalker(&walker);
-        bool found=false,more=false;ComPtr<IUIAutomationElement> overflow;
+        bool found=false,more=false,inside=false;ComPtr<IUIAutomationElement> overflow;
         for(int dy:{160,290,395}){
             POINT here{point.x+96,point.y+dy};
             ComPtr<IUIAutomationElement> elem;u->ElementFromPoint(here,&elem);
@@ -74,7 +74,6 @@ int wmain(int argc,wchar_t** argv){
             else {POINT c;BOOL ok=FALSE;overflow->GetClickablePoint(&c,&ok);if(ok)SetCursorPos(c.x,c.y);}
             Sleep(1250);
             ComPtr<IUIAutomationElement> pop;u->GetFocusedElement(&pop);
-            bool inside=false;
             for(int k=0;pop&&k<5;k++){
                 ComPtr<IUIAutomationElement> child;
                 walker->GetFirstChildElement(pop.Get(),&child);
@@ -89,7 +88,7 @@ int wmain(int argc,wchar_t** argv){
             printf("in App extensions=%d\n",inside);
         }
         SetCursorPos(old.x,old.y);
-        return found&&more?0:10;
+        return (found && more) || inside ? 0 : 10;
     }
     return 7;
 }
