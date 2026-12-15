@@ -1,0 +1,136 @@
+using FileConverter;
+using FileConverter.Services;
+using ImageMagick;
+using System.Security.Cryptography;
+string dir=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"FC-"+Guid.NewGuid())).FullName;
+Console.WriteLine(dir);
+void Check(bool ok,string message){if(!ok) throw new Exception(message); Console.WriteLine("OK "+message);}
+var service=new SettingsService();
+var settings=service.Read(SettingsService.Defaults);
+var cfg=Path.Combine(dir,"settings.xml");
+SettingsService.Save(settings,cfg);
+var restored=service.Read(cfg);
+Check(settings.ConversionPresets.Count>10 && settings.ConversionPresets.Select(x=>x.FullName).SequenceEqual(restored.ConversionPresets.Select(x=>x.FullName)),"XML "+settings.ConversionPresets.Count);
+var groups=SettingsService.GroupFiles(settings,["a.jpg","b.png","c.flac","d.wav","e.mkv","f.docx"]);
+Check(groups.Count==4 && groups.All(g=>g.Choices.Count>0),"six files into four groups");
+if(args.FirstOrDefault()=="--office")
+{
+    FileConverter.Diagnostics.Debug.Message+=text=>Console.WriteLine(text);
+    var queue=new TaskCenter(1);
+    foreach(var file in Directory.GetFiles(args[1],"input.*").Where(f=>f.EndsWith("x"))){
+        var work=new Work(new ConversionPreset("PDF",OutputType.Pdf,SettingsService.Extension(file)),file);
+        await queue.Submit(work).WaitAsync(TimeSpan.FromSeconds(40));
+        Console.WriteLine("OFFICE "+file+" "+work.Status);
+        if(work.Status!="完成") Environment.ExitCode=1;
+    }
+    return;
+}
+var bmp=Path.Combine(dir,"中文 sample.bmp");
+if(args.Length>0) File.Copy(args[0],bmp);
+else {using var img=new MagickImage(MagickColors.Red,32,24);img.Write(bmp);}
+var png=Path.ChangeExtension(bmp,"png");
+var preset=new ConversionPreset("To Png",OutputType.Png,"bmp"){OutputFileNameTemplate="(p)(f)"};
+var center=new TaskCenter(3);
+var job=new Work(preset,bmp);
+await center.Submit(job);
+Check(job.Status=="完成" && File.Exists(png),"PNG "+job.Status);
+using(var img=new MagickImage(png))
+{
+    Check(img.Width==32 && img.Height==24,"size");
+    if(args.Length>1){using var baseline=new MagickImage(args[1]);Check(img.Compare(baseline,ErrorMetric.Absolute)==0,"original pixel comparison");}
+}
+var hash=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(bmp)));
+var jobs=Enumerable.Range(0,18).Select(i=>new Work(preset,bmp)).ToArray();
+await Task.WhenAll(jobs.Select(center.Submit));
+Check(jobs.All(w=>w.Status=="完成") && jobs.Select(w=>w.Job.OutputFilePath).Distinct().Count()==18,"18 unique outputs");
+Check(hash==Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(bmp))),"source hash");
+var cancelled=new Work(preset,bmp);cancelled.Cancel();await center.Submit(cancelled);
+Check(cancelled.Status=="已取消" && cancelled.Job==null,"cancel before queue");
+Check(!Directory.EnumerateFiles(dir,".fc-*").Any(),"clean staging");
+static void FF(params string[] args)
+{
+    var si=new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"ffmpeg.exe")){UseShellExecute=false,CreateNoWindow=true};
+    si.ArgumentList.Add("-v");si.ArgumentList.Add("error");
+    foreach(var a in args)si.ArgumentList.Add(a);
+    using var p=System.Diagnostics.Process.Start(si);
+    if(!p.WaitForExit(20000)||p.ExitCode!=0)throw new Exception("FFmpeg "+string.Join(" ",args));
+}
+var video=Path.Combine(dir,"sample.mp4");var audio=Path.Combine(dir,"sample.wav");
+FF("-f","lavfi","-i","testsrc2=size=80x64:rate=10","-f","lavfi","-i","sine=frequency=660","-t","1","-c:v","libx264",video);
+FF("-i",video,"-vn",audio);
+var fails=new List<string>();
+var reference=args.Length>2?Path.GetFullPath(args[2]):null;
+string FileHash(string file)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
+string StreamHash(string file)
+{
+    var si=new System.Diagnostics.ProcessStartInfo(Path.Combine(AppContext.BaseDirectory,"ffmpeg.exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true};
+    foreach(var arg in new[]{"-v","error","-xerror","-i",file,"-map","0","-f","streamhash","-hash","sha256","-"})si.ArgumentList.Add(arg);
+    using var p=System.Diagnostics.Process.Start(si);
+    var result=p.StandardOutput.ReadToEnd();
+    p.WaitForExit();
+    return p.ExitCode==0?result.Trim():"";
+}
+
+foreach(var type in Enum.GetValues<OutputType>().Skip(1))
+{
+    try{
+        var source=type switch {
+            OutputType.Avi or OutputType.Webm or OutputType.Ogv or OutputType.Mkv or OutputType.Mp4 or OutputType.Gif=>video,
+            OutputType.Mp3 or OutputType.Flac or OutputType.Ogg or OutputType.Aac=>audio,
+            OutputType.Wav=>video,
+            OutputType.Png=>bmp,
+            _=>png
+        };
+        var option=settings.ConversionPresets.FirstOrDefault(p=>p.OutputType==type && p.InputTypes.Contains(SettingsService.Extension(source)));
+        option??=new ConversionPreset("sample",type,SettingsService.Extension(source));
+        var w=new Work(option,source);await center.Submit(w).WaitAsync(TimeSpan.FromSeconds(40));
+        if(w.Status!="完成")throw new Exception(w.Status);
+        if(reference!=null)
+        {
+            var output=Path.Combine(dir,"baseline."+type.ToString().ToLowerInvariant());
+            var info=new System.Diagnostics.ProcessStartInfo(reference){WorkingDirectory=Path.GetDirectoryName(reference),UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+            foreach(var a in new[]{type.ToString(),source,output})info.ArgumentList.Add(a);
+            using var refProcess=System.Diagnostics.Process.Start(info);
+            var stdout=refProcess.StandardOutput.ReadToEndAsync();
+            var stderr=refProcess.StandardError.ReadToEndAsync();
+            if(!refProcess.WaitForExit(25000)){refProcess.Kill(true);throw new Exception("reference timeout");}
+            await File.WriteAllTextAsync(output+".log",await stdout+await stderr);
+            if(refProcess.ExitCode!=0||!File.Exists(output))throw new Exception("reference failed "+refProcess.ExitCode);
+            var actual=w.Job.OutputFilePath;
+            var diff=FileHash(output)==FileHash(actual)?"same bytes":"different";
+            if(diff=="different"){
+                if(type==OutputType.Png || type==OutputType.Avif || type==OutputType.Ico){
+                    byte[] Pixels(string path){
+                        var rgba=path+".rgba";
+                        FF("-i",path,"-pix_fmt","rgba","-f","rawvideo",rgba);
+                        return File.ReadAllBytes(rgba);
+                    }
+                    var left=Pixels(output);var right=Pixels(actual);
+                    Check(left.Length>0 && left.Length==right.Length,"pixel count "+type);
+                    var delta=left.Zip(right,(a,b)=>Math.Abs(a-b)).ToArray();
+                    diff=delta.Max()==0?"identical RGBA":$"RGBA mean {delta.Average():F3} max {delta.Max()}";
+                }
+                else if(type==OutputType.Pdf){
+                    MagickNET.SetGhostscriptDirectory(AppContext.BaseDirectory);
+                    using var a=new MagickImage(output);using var b=new MagickImage(actual);
+                    if(a.Compare(b,ErrorMetric.Absolute)==0)diff="same rendered page";
+                }
+                else{
+                    var before=StreamHash(output);var after=StreamHash(actual);
+                    diff=before.Length==0?"reference decode failed":before==after?"same stream":"different stream";
+                }
+            }
+            Console.WriteLine("COMPARE "+type+" "+diff);
+        }
+        if(type==OutputType.Pdf)Check(File.ReadAllBytes(w.Job.OutputFilePath).Take(4).SequenceEqual("%PDF"u8.ToArray()),"PDF header");
+        else if(type is OutputType.Avif or OutputType.Ico or OutputType.Png or OutputType.Webp or OutputType.Jpg){
+            using var im=new MagickImage(w.Job.OutputFilePath);
+            Check(im.Width>0&&im.Height>0,"decode "+type);
+        }else{ FF("-xerror","-i",w.Job.OutputFilePath,"-f","null","-");Console.WriteLine("OK decode "+type); }
+    }catch(Exception e){Console.WriteLine("FAIL "+type+" "+e.Message);fails.Add(type.ToString());}
+}
+var broken=Path.Combine(dir,"broken.bmp");File.WriteAllText(broken,"invalid");
+var unsafePreset=new ConversionPreset("test",OutputType.Png,"bmp"){InputPostConversionAction=InputPostConversionAction.Delete};
+var bad=new Work(unsafePreset,broken);await center.Submit(bad);
+Check(bad.Status.StartsWith("失败")&&File.ReadAllText(broken)=="invalid","invalid file preserved");
+Check(fails.Count==0,"17 formats");

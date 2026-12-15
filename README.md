@@ -1,41 +1,33 @@
-# File Converter
+# File Converter · WinUI 3
 
-## Description
+基于 [Tichau/FileConverter](https://github.com/Tichau/FileConverter) 的独立开发版，基线为 `5dce6c0`。面向 Windows 10 1809 及以上、Windows 11 x64。当前验证范围和已知差异见 [测试记录](VALIDATION.zh-CN.md)。
 
-**File Converter** is a very simple tool which allows you to convert and compress one or several file(s) using the context menu of windows explorer.
+## 使用
 
-![File Converter Usage](Resources/FileConverterUsage.gif)
+解压完整自包含目录，启动 FileConverter.exe。主页可添加不同格式的文件，按兼容预设分组转换。任务中心列出各批次，来自资源管理器的后续转换复用同一进度窗口。Office 转换需要对应的桌面应用。
 
-You can download it here: [file-converter.io](https://file-converter.io/?from=readme.md).
+资源管理器集成需要安装 MSI。开发包使用临时测试签名，Windows 11 开发身份注册需要开发者模式。无需为运行解压版导入证书。独立身份为 `weskongxing.FileConverter`，配置位于 `%LOCALAPPDATA%\weskongxing\FileConverter`。请勿将测试包作为正式版本发布。
 
-You can find more information about what's in File converter and how to use it on the [wiki](https://github.com/Tichau/FileConverter/wiki).
+## 构建与验证
 
-## Donate
+需要 x64 Windows、支持 .NET 10 的 SDK、Visual Studio C++ x64 工具、Windows SDK 10.0.26100.0 和 PowerShell。打包脚本在本地安装 WiX 5.0.2。首次还原需要访问 NuGet。
 
-File Converter is a personal open source project started in 2014. I have put hundreds of hours adding, refining and tuning File Converter with the goal of making the conversion and compression of files an easy task for everyone.
+```powershell
+dotnet build FileConverter.sln -c Release
+dotnet run --project tests -c Release
+./Installer/Pack.ps1
+./tests/Shell.cmd
+powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bin/full/FileConverter.exe).Path
+```
 
-You can help me by [contributing to the project](https://github.com/Tichau/FileConverter/wiki#contribute), by [making a donation](https://www.paypal.com/donate/?cmd=_donations&business=3BDWQTYTTA3D8&item_name=File+Converter+Donations&currency_code=EUR&Z3JncnB0=) or just by [saying thanks](https://saythanks.io/to/Tichau) :).
+在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1` 会实际安装并卸载 MSI。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。
 
-## Troubleshooting
+## 源码
 
-If you encounter any problem with File Converter, you can:
-
-* See the already known problems in the [troubleshooting section of the documentation](https://github.com/Tichau/FileConverter/wiki/Troubleshooting).
-* Or report an issue on the [bug tracker](https://github.com/Tichau/FileConverter/issues).
-
-## Setup development environment
-
-### Requirements
-
-For File Converter and its explorer extension:
-
-* Visual Studio 2022
-
-For the installer:
-
-* [Wix 5](http://wixtoolset.org/) (will be installed by nuget)
-  * [Community Visual Studio Extension](https://marketplace.visualstudio.com/items?itemName=FireGiant.FireGiantHeatWaveDev17)
-* [Windows SDK Signing Tools for Desktop Apps](https://developer.microsoft.com/fr-fr/windows/downloads/windows-10-sdk)
+- src/Core 保留 C# 转换作业、预设及 XML 迁移逻辑，Queue.cs 负责并发和任务状态。
+- src/App 使用 WinUI 3 实现主页、任务、预设、设置、关于、统一进度与托盘。
+- src/Shell 是 C++ 资源管理器扩展。安装清单和独立应用身份在 Installer 下。
+- tests 包含转换检查、原版对照入口、COM 宿主、真实窗口和安装测试。
 
 ## Thanks
 
@@ -75,24 +67,15 @@ File converter uses the following middlewares:
 **ffmpeg** (v8.0.1) as file conversion software.
 Thanks to ffmpeg devs for this awesome open source file conversion tool. [Web site link](https://ffmpeg.org)
 
-**ImageMagick** (v14.10) as image edition and conversion software.
+**Magick.NET** (14.17.2) as image edition and conversion software.
 Thanks to image magick devs for this awesome open source image edition software suite.  [Web site link](http://imagemagick.net)
 And thanks to dlemstra for the C# wrapper of this software. [Github link](https://github.com/ImageMagick/ImageMagick)
 
 **Ghostscript** (10.02.1) as pdf edition software.
 Thanks to ghostscript devs. [Download link](https://www.ghostscript.com/download/gsdnld.html)
 
-**SharpShell** to easily create windows context menu extensions.
-Thanks to Dave Kerr for his work on SharpShell. [GitHub link](https://github.com/dwmkerr/sharpshell)
-
 **Ripper** and **yeti.mmedia** for CD Audio extraction.
 Thanks to Idael Cardoso for his work on CD Audio ripper. [Code project link](https://www.codeproject.com/Articles/5458/C-Sharp-Ripper)
-
-**Markdown.XAML** for markdown rendering in the wpf application.
-Thanks to Bevan Arps for his work on Markdown.XAML. [GitHub link](https://github.com/theunrepentantgeek/Markdown.XAML)
-
-**WpfAnimatedGif** for animated gif rendering in the wpf application.
-Thanks to Thomas Levesque for his work on WpfAnimatedGif. [GitHub link](https://github.com/XamlAnimatedGif/WpfAnimatedGif)
 
 ## License
 

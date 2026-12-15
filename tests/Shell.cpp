@@ -1,0 +1,54 @@
+#include <windows.h>
+#include <shlobj.h>
+#include <wrl.h>
+#include <cstdio>
+#include <cassert>
+using Microsoft::WRL::ComPtr;
+#define OK(expr) do{auto hr=(expr);if(FAILED(hr)){printf("line %d: %lx\n",__LINE__,hr);return 1;}}while(0)
+int wmain(int argc,wchar_t**argv)
+{
+    if(argc!=3)return 2;
+    OK(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED));
+    HMODULE shell=LoadLibraryW(argv[1]);
+    assert(shell);
+    auto factory=(decltype(&DllGetClassObject))GetProcAddress(shell,"DllGetClassObject");
+    assert(factory);
+    CLSID id;
+    OK(CLSIDFromString(L"{49C80154-91CB-4235-89B3-3961765A77AB}",&id));
+    ComPtr<IClassFactory> fc;
+    OK(factory(id,IID_PPV_ARGS(&fc)));
+    ComPtr<IExplorerCommand> cmd;
+    OK(fc->CreateInstance(nullptr,IID_PPV_ARGS(&cmd)));
+    ComPtr<IShellItem> file;
+    OK(SHCreateItemFromParsingName(argv[2],nullptr,IID_PPV_ARGS(&file)));
+    ComPtr<IShellItemArray> files;
+    OK(SHCreateShellItemArrayFromShellItem(file.Get(),IID_PPV_ARGS(&files)));
+    EXPCMDSTATE state;
+    OK(cmd->GetState(files.Get(),TRUE,&state));
+    assert(state==ECS_ENABLED);
+    ComPtr<IEnumExplorerCommand> enumerator;
+    OK(cmd->EnumSubCommands(&enumerator));
+    int count=0;bool png=false;
+    for(;;){
+        ComPtr<IExplorerCommand> sub;
+        if(enumerator->Next(1,&sub,nullptr)!=S_OK)break;
+        LPWSTR text=nullptr;OK(sub->GetTitle(files.Get(),&text));
+        if(!wcscmp(text,L"To Jpg"))png=true;
+        assert(!wcschr(text,L'/'));
+        CoTaskMemFree(text);count++;
+    }
+    assert(count>1&&png);printf("PASS modern menu: %d entries\n",count);
+    OK(CLSIDFromString(L"{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}",&id));
+    fc.Reset();OK(factory(id,IID_PPV_ARGS(&fc)));
+    ComPtr<IShellExtInit> init;
+    OK(fc->CreateInstance(nullptr,IID_PPV_ARGS(&init)));
+    ComPtr<IDataObject> data;
+    OK(files->BindToHandler(nullptr,BHID_DataObject,IID_PPV_ARGS(&data)));
+    OK(init->Initialize(nullptr,data.Get(),nullptr));
+    ComPtr<IContextMenu> classic;
+    OK(init.As(&classic));
+    auto menu=CreatePopupMenu();
+    auto used=classic->QueryContextMenu(menu,0,1,10000,CMF_NORMAL);
+    assert(GetMenuItemCount(menu)==1 && HRESULT_CODE(used)==count);
+    DestroyMenu(menu);printf("PASS classic menu: %d entries\n",count);
+}

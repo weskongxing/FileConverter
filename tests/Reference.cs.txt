@@ -1,0 +1,36 @@
+// Compile only against the isolated reference checkout 5dce6c0.
+using System;
+using System.IO;
+using System.Linq;
+using FileConverter;
+using FileConverter.Services;
+using FileConverter.ConversionJobs;
+using CommunityToolkit.Mvvm.DependencyInjection;
+
+class Reference : ISettingsService, IServiceProvider
+{
+    public Settings Settings {get;private set;}
+    public object GetService(Type t){return t==typeof(ISettingsService)?this:null;}
+    public bool PostInstallationInitialization(){throw new NotSupportedException();}
+    public void RevertSettings(){throw new NotSupportedException();}
+    public void SaveSettings(){throw new NotSupportedException();}
+    [STAThread] static int Main(string[] args)
+    {
+        Activator.CreateInstance(Type.GetType("System.Windows.Application, PresentationFramework, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35",true));
+        var service=new Reference();
+        using(var input=File.OpenRead("Settings.default.xml"))
+            service.Settings=(Settings)new System.Xml.Serialization.XmlSerializer(typeof(Settings)).Deserialize(input);
+        service.Settings.OnDeserializationComplete();
+        Ioc.Default.ConfigureServices(service);
+        var type=(OutputType)Enum.Parse(typeof(OutputType),args[0]);
+        var ext=Path.GetExtension(args[1]).Substring(1);
+        var p=service.Settings.ConversionPresets.FirstOrDefault(x=>x.OutputType==type && x.InputTypes.Contains(ext));
+        if(p==null)p=new ConversionPreset("sample",type,ext);
+        if(p.InputPostConversionAction!=InputPostConversionAction.None) return 3;
+        var job=ConversionJobFactory.Create(p,args[1]);
+        job.PrepareConversion(args[2]);
+        if(job.State==ConversionState.Ready)job.StartConversion();
+        Console.WriteLine(job.State+" "+job.ErrorMessage);
+        return job.State==ConversionState.Done?0:1;
+    }
+}

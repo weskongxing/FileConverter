@@ -1,0 +1,42 @@
+# File Converter 开发版验收记录
+
+2026-12-15，Windows 11 x64 build 26300。基线为 Tichau/FileConverter 的 5dce6c0980635e3a6ae8d8acff235bcc9b1441a4。总体结论为开发版可运行，完整功能对齐尚未通过验收。
+
+## 构建和依赖
+
+Release 解决方案构建 0 错误、12 警告，包含旧版 NetOffice 1.7.4.11 的 NU1701 兼容警告。应用采用 .NET 10、Windows App SDK 2.7.2、Magick.NET 14.17.2。旧 Application 工程、WPF 页面、SharpShell、Markdown.Xaml 和 WpfAnimatedGif 已退出产品构建。扫描 src 下 C#、项目文件、XAML 及自包含目录，未检出旧 UI 项目依赖及对应实现 DLL。ResX 的标准格式元数据仍含 Forms 类型名称。tests/Reference.cs.txt 仅在原版目录初始化 WPF 运行环境，未编入新版。
+
+## 对照结果
+
+在独立目录用 .NET Framework 4.8 编译原版，日志路径隔离。将 tests/Reference.cs.txt 作为 C# 源文件，引用原应用程序集及其依赖编译为 Reference.exe，放在原版输出目录。对照入口直接调用原版转换作业。用同一 BMP 及原版 PNG 运行以下命令，三个路径均指向基线目录。
+
+```powershell
+dotnet run --project tests -c Release -- sample.bmp sample.png Reference.exe
+$sample = python tests/Office.py
+dotnet run --project tests -c Release -- --office $sample
+```
+
+| 项目 | 结果 |
+|---|---|
+| XML、分组 | 76 项预设名称及顺序往返一致，6 个混合输入分为 4 组 |
+| 队列 | 18 个同名输出路径互异，源哈希保持，入队前取消、临时文件清理、无效输入保护通过 |
+| 字节相同 | AAC、AVI、FLAC、GIF、JPG、MP3、MP4、WAV、WebP |
+| 解码结果相同 | MKV、OGG、WebM 的测试流，PNG 的 RGBA，PDF 样本第一页渲染 |
+| AVIF | RGBA 通道平均绝对差 0.002，最大 1，未规定可接受阈值 |
+| ICO | 平均差 63.668，最大 255。原版样本解码为不透明，新版保留透明通道，需确认旧阅读器兼容性 |
+| OGV | 原版样本严格解码出错，新版校验后使用 -g 1 重试可解码。无法证明内容等价 |
+| Office | 自动生成的 DOCX、XLSX、PPTX 分别通过本机 Office 导出 PDF，未对照复杂版式 |
+
+上述 17 种输出都能读取。比较项由程序记录，差异不会全部触发非零退出码。单个样本不覆盖所有预设组合。
+
+## 集成结果
+
+- UI Automation 检查了主页、任务、预设、设置、关于。两次独立提交得到同一个进度窗口和两份输出。此用例未覆盖长时间同时运行。
+- tests/Shell.cmd 加载实际 DLL，PNG 的现代和经典接口各有 21 项。tests/Explorer.ps1 在真实资源管理器中找到现代“应用扩展”下的 File Converter，未通过直接出现在首层的断言。Windows 可折叠项目，参见[微软菜单变更说明](https://blogs.windows.com/windows-insider/2026/08/17/improving-file-explorer-context-menu-faster-simpler-and-more-customizable/)。未修改用户的菜单偏好。
+- MSI 复测安装和卸载退出码均为 0。新版应用身份、经典注册和主程序已清除。开发身份目录下仍有空的系统元数据目录。正式签名未验证。
+- 未覆盖 Windows 10 实机、原版与新版双向安装顺序、升级回滚、硬件编码、实体光驱、全部长路径边界、占用和拒写、中途取消及全部源文件后处理。界面以中文为主，完整多语言、辅助功能及自动升级仍待完善。
+
+## 本次产物 SHA-256
+
+- FileConverter-x64.zip  `653254BFB875A415C939215DBF4BA11D1E9339F106625EDE668D6F751E9FF9E9`
+- FileConverter-x64.msi  `AB978F84EF65C99BD6B1E2EE17C6BD0BD5CC0CC709D85AD9F371855F13D622AE`

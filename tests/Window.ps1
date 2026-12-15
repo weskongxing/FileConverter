@@ -1,0 +1,34 @@
+param([string]$Exe)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -AssemblyName System.Drawing
+$env:FC_TEST_HOME=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("fc-ui-"+[Guid]::NewGuid()))).FullName
+$bmp=Join-Path $env:FC_TEST_HOME 'test.bmp'
+$image=New-Object Drawing.Bitmap 350,200
+$image.Save($bmp,[Drawing.Imaging.ImageFormat]::Bmp)
+$image.Dispose()
+function Get-ConverterWindows {
+ $root=[System.Windows.Automation.AutomationElement]::RootElement
+ $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$proc.Id)
+ $root.FindAll([System.Windows.Automation.TreeScope]::Children,$condition) | Where-Object {$_.Current.Name -like 'File Converter*'}
+}
+$arglist='--conversion-preset "To Png" "'+$bmp+'"'
+$proc=Start-Process -WindowStyle Hidden -FilePath $Exe -ArgumentList $arglist -PassThru
+try{
+ Start-Sleep 4
+ $before=@(Get-ConverterWindows)
+ $before | ForEach-Object {$_.Current.Name}
+ if($before.Count -ne 1){throw "Unexpected first window count $($before.Count) / exit $($proc.ExitCode)"}
+ $next=Start-Process -WindowStyle Hidden -FilePath $Exe -ArgumentList $arglist -PassThru
+ if(!$next.WaitForExit(12000)){throw 'Activation timeout'}
+ Start-Sleep 2
+ $after=@(Get-ConverterWindows)
+ $labels=$after[0].FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name}
+ $labels | Select-Object -First 22
+ if($after.Count -ne 1 -or $before[0].Current.NativeWindowHandle -ne $after[0].Current.NativeWindowHandle){throw 'Window was duplicated'}
+ if(@(Get-ChildItem $env:FC_TEST_HOME -Filter *.png).Count -ne 2){throw 'Missing outputs'}
+ 'PASS single window + two outputs'
+}finally{
+ if(!$proc.HasExited){$null=$proc.CloseMainWindow(); if(!$proc.WaitForExit(4000)){Stop-Process -Id $proc.Id}}
+}
