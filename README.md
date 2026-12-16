@@ -28,7 +28,7 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 0.1.4 起，MSI 安装主程序时无需启动 WinUI 窗口。开发包在 Windows 11 环境尝试注册现代菜单，失败时仍会安装经典菜单。可在设置中查看注册提示并重试。安装程序不会自动启用开发者模式。
 
-运行 `FileConverter-1.2.6-Lite-Setup-x64.exe` 或 `FileConverter-1.2.6-Full-Setup-x64.exe`。安装窗口显示当前版本与三种安装方式。安装进度按解包字节数、MSI 文件操作和注册阶段加权显示。安装完成后在桌面和开始菜单创建 File Converter 快捷方式。安装中只显示取消按钮。取消请求由 Windows Installer 在提交前处理，压缩或注册过程中可能需要等当前操作完成。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
+运行 `FileConverter-1.2.7-Lite-Setup-x64.exe` 或 `FileConverter-1.2.7-Full-Setup-x64.exe`。安装窗口显示当前版本与三种安装方式。安装进度按解包字节数、MSI 文件操作和注册阶段加权显示。安装完成后在桌面和开始菜单创建 File Converter 快捷方式。安装中只显示取消按钮。取消请求由 Windows Installer 在提交前处理，压缩或注册过程中可能需要等当前操作完成。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
 
 ## 输出和历史
 
@@ -44,7 +44,7 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 解压完整自包含目录，启动 FileConverter.exe。主页可添加不同格式的文件，按兼容预设分组转换。历史任务仅显示成功完成的转换，来自资源管理器的后续转换复用同一进度窗口。Office 转换需要对应的桌面应用。
 
-资源管理器集成需要运行 EXE 安装包。Windows 11 现代右键菜单可在首层或“应用扩展”中显示 File Converter。支持自定义菜单的系统可在“设置 → 个性化”中调整位置。开发包使用临时测试签名，Windows 11 开发身份注册需要开发者模式。无需为运行解压版导入证书。独立身份为 `weskongxing.FileConverter`，配置位于 `%LOCALAPPDATA%\weskongxing\FileConverter`。请勿将测试包作为正式版本发布。
+资源管理器集成需要运行 EXE 安装包。Windows 11 现代右键菜单可在首层或“应用扩展”中显示 File Converter。支持自定义菜单的系统可在“设置 → 个性化”中调整位置。开发包使用临时测试签名，Windows 11 开发身份注册需要开发者模式。无需为运行解压版导入证书。现代菜单扩展使用独立包身份 `weskongxing.FileConverter`，WinUI 主程序以非打包进程运行，配置位于 `%LOCALAPPDATA%\weskongxing\FileConverter`。请勿将测试包作为正式版本发布。
 
 ## 分组与后台转换
 

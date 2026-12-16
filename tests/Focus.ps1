@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Exe,[int]$Cycles=8)
+﻿param([Parameter(Mandatory)][string]$Exe,[int]$Cycles=8,[switch]$RequireRegisteredMenu)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -20,6 +20,15 @@ if($LASTEXITCODE){throw 'Shell test compilation failed'}
 $shell=New-Object -ComObject Shell.Application
 Start-Process explorer.exe -WindowStyle Hidden -ArgumentList ('"'+$probe+'"')
 $proc=Start-Process $Exe -WindowStyle Hidden -ArgumentList '--settings' -PassThru
+$child=Join-Path (Split-Path $Exe) 'FileConverter.App.exe'
+if((Test-Path $child) -and $Exe -ne $child){
+    if(!$proc.WaitForExit(15000) -or $proc.ExitCode){throw 'Lite launcher failed'}
+    $started=$proc.StartTime
+    $proc=Get-Process -Name FileConverter.App|Where-Object {$_.Path -eq $child -and $_.StartTime -ge $started}|Select-Object -First 1
+    if(!$proc){throw 'No Lite application window'}
+}
+"Testing PID $($proc.Id)"
+$null=$proc.Handle
 try{
  Start-Sleep 4
  $window=$shell.Windows()|Where-Object {$_.Document.Folder.Self.Path -eq $probe}|Select-Object -First 1
@@ -50,6 +59,7 @@ try{
     $proc.Refresh()
     if(!$proc.HasExited -and !$proc.Responding){throw "Unresponsive on focus change $i"}
     if($proc.HasExited){throw "Exited on focus change $i code $($proc.ExitCode)"}
+    if($RequireRegisteredMenu -and $rc -ne 0){throw "Registered menu not found ($rc)"}
     if($rc -notin 0,10){throw "Right click failed $rc"}
     if([FocusProbe]::GetForegroundWindow() -eq $handle){throw 'Focus unchanged'}
     "PASS focus loss and right click $i, menu probe $rc"
@@ -65,6 +75,13 @@ try{
     'PASS converted PNG via To Jpg'
  }
 }finally{
+ if($proc.HasExited){"Exit code $($proc.ExitCode)"}
  if($window){$window.Quit()}
- if(!$proc.HasExited){$null=$proc.CloseMainWindow();$null=$proc.WaitForExit(4000)}
+ # A conversion may leave both the main window and the progress window visible.
+ foreach($attempt in 1..2){
+    if($proc.HasExited){break}
+    $proc.Refresh()
+    $null=$proc.CloseMainWindow()
+    $null=$proc.WaitForExit(4000)
+ }
 }

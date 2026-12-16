@@ -1,5 +1,10 @@
 # Change Log
 
+## 1.2.7 · 2026-12-16
+
+- Keep the WinUI process independent of the Explorer extension's sparse package identity. This prevents the app from exiting when Explorer activates the registered menu server.
+- Add a registered COM activation regression test and exercise both the Lite launcher and the Explorer menu in focus tests.
+
 ## 1.2.6 · 2026-12-16
 
 - Draw installer buttons without inactive default outlines and balance tray menu padding at fractional DPI.
