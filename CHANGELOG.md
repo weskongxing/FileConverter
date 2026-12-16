@@ -1,5 +1,9 @@
 # Change Log
 
+## 1.2.2 · 2026-12-16
+
+- Clear the setup option background on every repaint to prevent overlapping labels, stale selection marks and black rectangles. Use a circular keyboard focus indicator.
+
 ## 1.2.1 · 2026-12-16
 
 - Replace previous installations automatically, simplify folder choices and follow Windows app theme, accent and UI language.

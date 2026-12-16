@@ -217,23 +217,36 @@ internal sealed class Wizard : Form
 
     sealed class Option : RadioButton
     {
+        internal Option()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
+            // ButtonBase can reuse an opaque buffer with pixels from another option.
+            // Repaint the entire row before drawing the current state.
+            e.Graphics.Clear(Parent.BackColor);
             var form=(Wizard)FindForm();
-            int d=form.S(16),y=(Height-d)/2;
+            int x=form.S(4),d=form.S(16),y=(Height-d)/2;
             e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
             using(var brush=new SolidBrush(form.accent))
             using(var pen=new Pen(form.muted)){
                 if(Checked){
-                    e.Graphics.FillEllipse(brush,1,y,d,d);
+                    e.Graphics.FillEllipse(brush,x,y,d,d);
                     int inset=form.S(5);
                     brush.Color=form.primary.ForeColor;
-                    e.Graphics.FillEllipse(brush,1+inset,y+inset,d-2*inset,d-2*inset);
-                }else e.Graphics.DrawEllipse(pen,1,y,d,d);
+                    e.Graphics.FillEllipse(brush,x+inset,y+inset,d-2*inset,d-2*inset);
+                }else e.Graphics.DrawEllipse(pen,x,y,d,d);
+                if(Focused && ShowFocusCues){
+                    int gap=form.S(3);
+                    pen.Color=ForeColor;
+                    e.Graphics.DrawEllipse(pen,x-gap,y-gap,d+2*gap,d+2*gap);
+                }
             }
-            TextRenderer.DrawText(e.Graphics,Text,Font,new Rectangle(form.S(23),0,Width-form.S(23),Height),
+            TextRenderer.DrawText(e.Graphics,Text,Font,new Rectangle(form.S(26),0,Width-form.S(26),Height),
                 ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
-            if(Focused && ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,ClientRectangle,ForeColor,BackColor);
         }
     }
 

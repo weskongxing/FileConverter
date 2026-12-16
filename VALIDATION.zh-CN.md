@@ -1,5 +1,9 @@
 # File Converter 开发版验收记录
 
+## 1.2.2 · 2026-12-16
+
+- tests/SetupPaint.ps1 使用两种初始底色比较每次重绘结果。旧版 Full 1.2.1 首行失败，新版 Full 和 Lite 各通过中英文各 18 次切换。核对了深色界面，未在 VMware 内测试。
+
 ## 1.2.1 · 2026-12-16
 
 - Full -Interactive -Upgrade120 从旧 Lite 用户目录升级，旧主程序已移除。Lite -CustomPath 安装卸载通过。两次均未检测到终端窗口。深色、系统绿色、中文和 fr-FR 回退英文已核对。跨范围提权流程未实测。
