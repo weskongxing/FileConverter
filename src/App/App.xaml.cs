@@ -33,7 +33,9 @@ public sealed partial class App : Application
     readonly List<Batch> batches=new();
     readonly HashSet<Guid> seen=new();
     readonly List<Action> refresh=new();
-    readonly StackPanel page=Column(18);
+    StackPanel page=Column(18);
+    readonly Border pageHost=new(), settingsHost=new(){Visibility=Visibility.Collapsed};
+    readonly Grid pages=new(){Margin=new Thickness(28,20,28,32)};
     readonly StackPanel progress=Column(12);
     readonly TextBlock totals=Text("",20);
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(350)};
@@ -43,7 +45,7 @@ public sealed partial class App : Application
     bool background,asking,quitting,active;
     DateTime? doneAt;
     string error;
-    record Request(Guid Id,string Preset,string[] Files,bool Settings,bool Version);
+    record Request(Guid Id,string Preset,string[] Files,bool Settings,bool Version,bool Presets=false);
     record Batch(string Title,Work[] Items);
     public App(){
         InitializeComponent();
@@ -57,9 +59,10 @@ public sealed partial class App : Application
     {
         var args=Environment.GetCommandLineArgs();
         var files=new List<string>();
-        string name=null;bool settings=false,version=false;
+        string name=null;bool settings=false,version=false,presets=false;
         for(int i=1;i<args.Length;i++)
             switch(args[i]){
+                case "--presets":presets=true;break;
                 case "--settings":settings=true;break;
                 case "--version":version=true;break;
                 case "--verbose":break;
@@ -73,7 +76,7 @@ public sealed partial class App : Application
                     break;
                 default:if(!args[i].StartsWith("--"))files.Add(args[i]);break;
             }
-        return new(Guid.NewGuid(),name,files.Select(Path.GetFullPath).ToArray(),settings,version);
+        return new(Guid.NewGuid(),name,files.Select(Path.GetFullPath).ToArray(),settings,version,presets);
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
@@ -158,7 +161,7 @@ public sealed partial class App : Application
     void Handle(Request r)
     {
         if(!seen.Add(r.Id))return;
-        if(r.Preset==null && r.Files.Length==0 && !r.Settings && !r.Version && main!=null){
+        if(r.Preset==null && r.Files.Length==0 && !r.Presets && !r.Settings && !r.Version && main!=null){
             main.AppWindow.Show();main.Activate();return;
         }
         if(r.Preset!=null)
@@ -169,11 +172,23 @@ public sealed partial class App : Application
             error=L("预设与文件不匹配，或文件不存在。","The preset is incompatible or the file is missing.");
         }
         inputs.AddRange(r.Files.Where(File.Exists));
-        OpenMain(r.Settings?3:r.Version?4:0);
+        OpenMain(r.Presets?2:r.Settings?3:r.Version?4:0);
     }
 
     static StackPanel Column(double spacing=8)=>new(){Spacing=spacing,HorizontalAlignment=HorizontalAlignment.Stretch};
     static TextBlock Text(string s,double size=14)=>new(){Text=s,FontSize=size,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
+    Button Button(string label,Func<Task> click,bool primary=false)
+    {
+        async void Invoke(){
+            try{await click();}
+            catch(Exception ex){ShowActionError(ex);}
+        }
+        return Button(label,Invoke,primary);
+    }
+    void ShowActionError(Exception ex){
+        if(page?.XamlRoot!=null)page.Children.Insert(0,new InfoBar{Severity=InfoBarSeverity.Error,Title=ex.Message,IsOpen=true});
+        else error=ex.Message;
+    }
     static Button Button(string label,Action click,bool primary=false)
     {
         var b=new Button{Content=label,VerticalAlignment=VerticalAlignment.Center};
@@ -202,6 +217,7 @@ public sealed partial class App : Application
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DependencyObject,object> tracked=new();
     static void HideIdleBars(DependencyObject root)
     {
+        if(root==null)return;
         if(root is Microsoft.UI.Xaml.Controls.Primitives.ScrollBar bar && !tracked.TryGetValue(bar,out _)){
             tracked.Add(bar,new object());
             bar.Opacity=0;
@@ -264,8 +280,8 @@ public sealed partial class App : Application
     {
         if(main==null)
         {
-            nav=new NavigationView{IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed,IsSettingsVisible=false,PaneDisplayMode=NavigationViewPaneDisplayMode.Auto,OpenPaneLength=182,ExpandedModeThresholdWidth=820,Content=Scroll(page)};
-            page.Margin=new Thickness(28,20,28,32);
+            nav=new NavigationView{IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed,IsSettingsVisible=false,PaneDisplayMode=NavigationViewPaneDisplayMode.Auto,OpenPaneLength=182,ExpandedModeThresholdWidth=820,Content=Scroll(pages)};
+            pages.Children.Add(pageHost);pages.Children.Add(settingsHost);
             string[] labels=[L("文件转换","Convert files"),L("历史任务","History"),L("转换预设","Presets"),L("设置","Settings"),L("关于","About")];
             Symbol[] icons=[Symbol.Home,Symbol.List,Symbol.Library,Symbol.Setting,Symbol.Help];
             for(int i=0;i<3;i++)nav.MenuItems.Add(new NavigationViewItem{Content=labels[i],Icon=new SymbolIcon(icons[i]),Tag=i});
@@ -273,9 +289,9 @@ public sealed partial class App : Application
             nav.FooterMenuItems.Add(about);
             nav.FooterMenuItems.Add(new NavigationViewItem{Content=labels[3],Icon=new SymbolIcon(icons[3]),Tag=3});
             NavigationViewItem last=null;
-            page.AllowDrop=true;
-            page.DragOver+=(_,e)=>{if(nav.SelectedItem is NavigationViewItem{Tag:0}&&e.DataView.Contains(StandardDataFormats.StorageItems))e.AcceptedOperation=DataPackageOperation.Copy;};
-            page.Drop+=async (_,e)=>{
+            pages.AllowDrop=true;
+            pages.DragOver+=(_,e)=>{if(nav.SelectedItem is NavigationViewItem{Tag:0}&&e.DataView.Contains(StandardDataFormats.StorageItems))e.AcceptedOperation=DataPackageOperation.Copy;};
+            pages.Drop+=async (_,e)=>{
                 if(nav.SelectedItem is not NavigationViewItem{Tag:0})return;
                 foreach(var file in await e.DataView.GetStorageItemsAsync())if(file is StorageFile f)inputs.Add(f.Path);
                 OpenMain(0);
@@ -285,20 +301,28 @@ public sealed partial class App : Application
                 if(item==about){nav.SelectedItem=last;About();return;}
                 if(item==last)return;
                 last=item;
-                Render((int)item.Tag);
+                nav.DispatcherQueue.TryEnqueue(()=>{
+                    if(!quitting && nav.SelectedItem==item)Try(()=>Render((int)item.Tag));
+                });
             };
             main=Frame("File Converter",1080,760,nav);
             main.AppWindow.Closing+=(_,e)=>{if(quitting)return;e.Cancel=true;main.AppWindow.Hide();FinishIfIdle();};
         }
         if(index==4){OpenMain(0);page.DispatcherQueue.TryEnqueue(About);return;}
         var target=index==3?nav.FooterMenuItems[1]:nav.MenuItems[index];
-        if(nav.SelectedItem==target)Render(index);else nav.SelectedItem=target;
+        if(nav.SelectedItem==target)Try(()=>Render(index));else nav.SelectedItem=target;
         EnsureTray(main);
         main.AppWindow.Show();main.Activate();
     }
     void Render(int index)
     {
-        page.Children.Clear();
+        // Never clear live WinUI collections from a navigation or input callback.
+        // Keep settings controls attached while Explorer activations replace the work page.
+        var settings=index==3;
+        pageHost.Visibility=settings?Visibility.Collapsed:Visibility.Visible;
+        settingsHost.Visibility=settings?Visibility.Visible:Visibility.Collapsed;
+        page=Column(18);
+        (settings?settingsHost:pageHost).Child=page;
         page.Children.Add(Text(((NavigationViewItem)nav.SelectedItem).Content.ToString(),28));
         if(error!=null){page.Children.Add(new InfoBar{Title=error,Severity=InfoBarSeverity.Error,IsOpen=true});error=null;}
         page.DispatcherQueue.TryEnqueue(()=>HideIdleBars(nav));
@@ -383,7 +407,7 @@ public sealed partial class App : Application
                 AutomationProperties.SetName(select,label.Text+L(" 目标格式"," output format"));
                 editors.Add(select);
                 select.SelectionChanged+=(_,_)=>{
-                    if(syncing||select.SelectedItem is not string name||name==preferred[file])return;
+                    if(syncing||select.SelectedItem is not string name||name==preferred.GetValueOrDefault(file)||!inputs.Contains(file))return;
                     preferred[file]=name;values[file]=choices.First(p=>p.FullName==name);sessionOptions.Remove(file);
                     custom.UnionWith(g.Files);common.SelectedIndex=0;
                 };
@@ -395,6 +419,7 @@ public sealed partial class App : Application
                 common.SelectedIndex=g.Files.Any(f=>custom.Contains(f)||preferred[f]!=first)?0:Array.IndexOf(names,first)+1;
                 common.SelectionChanged+=(_,_)=>{
                     if(common.SelectedIndex<=0){custom.UnionWith(g.Files);return;}
+                    if(common.SelectedIndex>g.Choices.Count)return;
                     var p=g.Choices[common.SelectedIndex-1];
                     syncing=true;
                     try{

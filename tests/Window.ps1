@@ -25,7 +25,9 @@ try{
  Start-Sleep 2
  $after=@(Get-ConverterWindows)
  $labels=$after[0].FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object {$_.Current.Name}
- $labels | Select-Object -First 22
+ $edges=$after[0].FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition) | Where-Object {$_.Current.Name -in '取消组','取消'}|ForEach-Object {$_.Current.BoundingRectangle.Right}
+ if($edges.Count -lt 2 -or (($edges|Measure-Object -Maximum).Maximum - ($edges|Measure-Object -Minimum).Minimum) -gt 1){throw "Cancel button edges: $edges"}
+ "Aligned edges $edges"
  if($after.Count -ne 1 -or $before[0].Current.NativeWindowHandle -ne $after[0].Current.NativeWindowHandle){throw 'Window was duplicated'}
  if(@(Get-ChildItem $env:FC_TEST_HOME -Filter *.png).Count -ne 2){throw 'Missing outputs'}
  'PASS single window + two outputs'

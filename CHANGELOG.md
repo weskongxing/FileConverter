@@ -1,5 +1,11 @@
 # Change Log
 
+## 1.2.4 · 2026-12-16
+
+- Keep complete WinRT metadata in both editions, guard preset and settings events, and align cancellation buttons.
+- Add a compact themed tray menu and put preset configuration before More in compact Explorer menus.
+- Use the File Converter name on shortcuts and menus. Add a desktop shortcut and report installation progress from file operations and MSI stages.
+
 ## 1.2.3 · 2026-12-16
 
 - Render the application logo from SVG in WinUI and setup. Generate system icon sizes from the same artwork and request a DPI-matched tray icon.

@@ -37,16 +37,17 @@ int wmain(int argc,wchar_t**argv)
         OK(sub->GetFlags(&flags));
         assert(!(flags & ECF_HASSUBCOMMANDS));
         LPWSTR text=nullptr;OK(sub->GetTitle(files.Get(),&text));
+        if(compact && count==12)assert(!wcscmp(text,L"配置转换预设…"));
         if(!wcscmp(text,L"To Jpg"))png=true;
         if(!wcscmp(text,L"\u66f4\u591a") || !wcscmp(text,L"More")){
-            assert(count==12 && compact);
+            assert(count==13 && compact);
             more=true;
             if(!wcscmp(argv[3],L"invoke"))OK(sub->Invoke(files.Get(),nullptr));
         }
         assert(!wcschr(text,L'/'));
         CoTaskMemFree(text);count++;
     }
-    assert(compact?(more && count==13):(count>10 && png));printf("PASS modern menu: %d entries\n",count);
+    assert(compact?(more && count==14):(count>10 && png));printf("PASS modern menu: %d entries\n",count);
     OK(CLSIDFromString(L"{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}",&id));
     fc.Reset();OK(factory(id,IID_PPV_ARGS(&fc)));
     ComPtr<IShellExtInit> init;
@@ -61,7 +62,7 @@ int wmain(int argc,wchar_t**argv)
     assert(GetMenuItemCount(menu)==1 && HRESULT_CODE(used)==count);
     if(compact){
         WCHAR title[32]{};
-        assert(GetMenuStringW(GetSubMenu(menu,0),13,title,32,MF_BYCOMMAND));
+        assert(GetMenuStringW(GetSubMenu(menu,0),14,title,32,MF_BYCOMMAND));
         assert(!wcscmp(title,L"\u66f4\u591a") || !wcscmp(title,L"More"));
     }
     DestroyMenu(menu);printf("PASS classic menu: %d entries\n",count);

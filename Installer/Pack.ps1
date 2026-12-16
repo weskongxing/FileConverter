@@ -15,7 +15,7 @@ try {
  Set-Content bin\SetupVersion.cs ('[assembly: System.Reflection.AssemblyVersion("'+$version+'")]') -Encoding ASCII
  if(!$SkipPublish){
     $common=@('publish','../src/App','-c','Release','-r','win-x64','-p:DisableTransitiveFrameworkReferenceDownloads=true','-p:WindowsAppSDKSelfContained=true')
-    dotnet @common --self-contained true -p:PublishTrimmed=true --artifacts-path ../artifacts/packFull -o $full
+    dotnet @common --self-contained true -p:PublishTrimmed=false --artifacts-path ../artifacts/packFull -o $full
     Assert-ToolExit 'Full publish'
     if($Edition -eq 'Lite'){
         dotnet @common --self-contained false --artifacts-path ../artifacts/packLite -o $dir
@@ -29,10 +29,7 @@ try {
    foreach($file in 'coreclr.dll','hostfxr.dll','System.Private.CoreLib.dll','hostpolicy.dll'){
      if(Test-Path "$dir\$file"){throw "Lite must not contain $file"}
    }
-   # Only share the two linked API projections. Lite needs its own WinRT runtime and application.
-   foreach($binding in 'Microsoft.Windows.SDK.NET.dll','Microsoft.WinUI.dll'){
-     Copy-Item "$full\$binding" $dir -Force
-   }
+   # Keep the matching WinRT runtime and API projections from this publish.
    if((Get-Item "$dir\FileConverter.exe").VersionInfo.FileDescription -ne 'File Converter'){
      Copy-Item "$dir\FileConverter.exe" "$dir\FileConverter.App.exe" -Force
    }
@@ -88,8 +85,10 @@ try {
  Assert-ToolExit 'MSI'
  & "$sdk/signtool.exe" sign /fd SHA256 @sign bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI signing'
+ $fileCount=@(Get-ChildItem $dir -Recurse -File -Exclude *.pdb).Count
+ Set-Content "bin\Count$Edition.cs" "internal static class Payload { internal const int Files=$fileCount; }" -Encoding ASCII
  $setup="bin\FileConverter-$release-$Edition-Setup-x64.exe"
- & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico Setup.cs LogoArt.cs bin\SetupVersion.cs
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico Setup.cs LogoArt.cs "bin\Count$Edition.cs" bin\SetupVersion.cs
  Assert-ToolExit 'Setup EXE'
  & "$sdk/signtool.exe" sign /fd SHA256 @sign $setup
  Assert-ToolExit 'Setup EXE signing'

@@ -77,19 +77,20 @@ static vector<Entry> options(const vector<wstring>& files){
         int hits=0;
         for(auto& ext:types)if(list.find(L","+ext+L",")!=wstring::npos)hits++;
         if(hits && !more.empty() && result.size()==12){
+            result.push_back({L"",true});
             result.push_back({more,true,true});
             return result;
         }
         if(hits)result.push_back({name,hits==(int)types.size()});
     }
-    if(!result.empty() && (more.empty() || result.size()<12))result.push_back({L"",true});
+    if(!result.empty())result.push_back({L"",true});
     return result;
 }
 static HRESULT launch(const Entry& entry,const vector<wstring>& files){
     const auto& name=entry.name;
     auto exe=folder()/L"FileConverter.exe";
     wstring cmd=L"\""+exe.wstring()+L"\" ";
-    if(name.empty())cmd+=L"--settings";
+    if(name.empty())cmd+=L"--presets";
     else {
         if(files.empty())return E_INVALIDARG;
         if(!entry.importFiles)cmd+=L"--conversion-preset \""+name+L"\"";
@@ -175,8 +176,7 @@ struct Legacy final:RuntimeClass<Classic,IShellExtInit,IContextMenu>{
             }
             AppendMenuW(target,MF_STRING|(e.enabled?0:MF_GRAYED),first+count++,e.name.empty()?L"配置转换预设…":e.name.substr(start).c_str());
         }
-        bool original=RegGetValueW(HKEY_CURRENT_USER,L"Software\\FileConverter",L"Path",RRF_RT_REG_SZ,nullptr,nullptr,nullptr)==ERROR_SUCCESS;
-        InsertMenuW(parent,index,MF_BYPOSITION|MF_POPUP,(UINT_PTR)top,original?L"File Converter (WinUI 3)":L"File Converter");
+        InsertMenuW(parent,index,MF_BYPOSITION|MF_POPUP,(UINT_PTR)top,L"File Converter");
         return MAKE_HRESULT(SEVERITY_SUCCESS,0,count);
     }
     HRESULT STDMETHODCALLTYPE InvokeCommand(CMINVOKECOMMANDINFO* info)override{

@@ -1,4 +1,4 @@
-# File Converter · WinUI 3
+# File Converter
 
 基于 [Tichau/FileConverter](https://github.com/Tichau/FileConverter) 的独立开发版，基线为 `5dce6c0`。面向 Windows 10 1809 及以上、Windows 11 x64。当前验证范围和已知差异见 [测试记录](VALIDATION.zh-CN.md)。
 
@@ -22,13 +22,13 @@
 
 Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显示位置由资源管理器控制。经典菜单保留预设分组。
 
-“设置 → 启动和行为 → 精简右键菜单”默认关闭。开启后，两种菜单按预设顺序保留最多 12 个适用预设。超过 12 个时，第 13 项为“更多”，点击会将选中的文件导入文件转换页，保留当前文件列表，等待手动开始转换。
+“设置 → 启动和行为 → 精简右键菜单”默认关闭。开启后，两种菜单按预设顺序保留最多 12 个适用预设。第 13 项为“配置转换预设…”。超过 12 个预设时，第 14 项为“更多”，点击会将选中的文件导入文件转换页，保留当前文件列表，等待手动开始转换。
 
 ### 安装诊断
 
 0.1.4 起，MSI 安装主程序时无需启动 WinUI 窗口。开发包在 Windows 11 环境尝试注册现代菜单，失败时仍会安装经典菜单。可在设置中查看注册提示并重试。安装程序不会自动启用开发者模式。
 
-运行 `FileConverter-1.2.3-Lite-Setup-x64.exe` 或 `FileConverter-1.2.3-Full-Setup-x64.exe`。安装窗口显示当前版本与三种安装方式。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
+运行 `FileConverter-1.2.4-Lite-Setup-x64.exe` 或 `FileConverter-1.2.4-Full-Setup-x64.exe`。安装窗口显示当前版本与三种安装方式。安装进度按解包字节数、MSI 文件操作和注册阶段加权显示。安装完成后在桌面和开始菜单创建 File Converter 快捷方式。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
 
 ## 输出和历史
 
@@ -69,7 +69,7 @@ powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bi
 
 运行 `tests/Cancel.ps1` 可在隔离配置中自动生成约 829 MB 的临时视频，测试取消响应并检查源文件。若旧程序正在使用默认构建目录，可用 `./Installer/Pack.ps1 -PayloadName app-018` 单独打包，窗口测试对应传入 `-Exe (Resolve-Path Installer/bin/app-018Full/FileConverter.exe).Path`。
 
-使用默认路径构建两版后，运行 `powershell.exe -NoProfile -File tests/Runtime.ps1 -Base "$pwd\Installer\bin\app"` 检查运行时来源及缺失提示。Lite 构建复用对应 Full 的两项 WinUI 投影，手工使用 `-SkipPublish` 时须确保两者来自同一份代码和依赖。
+使用默认路径构建两版后，运行 `powershell.exe -NoProfile -File tests/Runtime.ps1 -Base "$pwd\Installer\bin\app"` 检查运行时来源及缺失提示。两版各自保留完整的 WinRT 和 WinUI 投影，不跨版本复制裁剪后的组件。
 
 在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1 -Edition Lite -SwitchEdition -TestMenu` 会通过 EXE 实际安装并卸载应用。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。
 

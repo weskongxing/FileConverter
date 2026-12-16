@@ -24,7 +24,7 @@ public sealed partial class App
     void Try(Action action)
     {
         try{action();}
-        catch(Exception ex){page.Children.Insert(1,new InfoBar{Severity=InfoBarSeverity.Error,Title=ex.Message,IsOpen=true});}
+        catch(Exception ex){page.Children.Insert(Math.Min(1,page.Children.Count),new InfoBar{Severity=InfoBarSeverity.Error,Title=ex.Message,IsOpen=true});}
     }
     void Preferences()
     {
@@ -84,13 +84,14 @@ public sealed partial class App
         }
         void Changed()=>Try(()=>{
             if(!double.IsFinite(count.Value)||!double.IsFinite(delay.Value)||hw.SelectedItem==null)return;
+            bool resize=cfg.MaximumNumberOfSimultaneousConversions!=(int)count.Value;
             cfg.MaximumNumberOfSimultaneousConversions=checked((int)count.Value);
             cfg.ExitApplicationWhenConversionsFinished=auto.IsOn;
             cfg.DurationBetweenEndOfConversionsAndApplicationExit=(float)delay.Value;
             cfg.CopyFilesInClipboardAfterConversion=copy.IsOn;
             cfg.CloseMode=bg.IsOn?"Background":"Ask";cfg.DisplayPresetIcons=icons.IsOn;cfg.CompactMenu=compact.IsOn;
             cfg.HardwareAccelerationMode=Enum.Parse<Helpers.HardwareAccelerationMode>((string)hw.SelectedItem);
-            center.Resize(cfg.MaximumNumberOfSimultaneousConversions);
+            if(resize)center.Resize(cfg.MaximumNumberOfSimultaneousConversions);
             Apply(cfg);
         });
         foreach(var toggle in new[]{auto,copy,bg,icons,compact})toggle.Toggled+=(_,_)=>Changed();
@@ -108,11 +109,10 @@ public sealed partial class App
     void Presets()
     {
         var list=new ListView{ItemsSource=cfg.ConversionPresets,DisplayMemberPath="FullName",MaxHeight=470,MinWidth=190,VerticalAlignment=VerticalAlignment.Top};
-        var detail=Column(12);
         var grid=new Grid{ColumnSpacing=16,RowSpacing=12};
         grid.ColumnDefinitions.Add(new());grid.ColumnDefinitions.Add(new());
         grid.RowDefinitions.Add(new(){Height=GridLength.Auto});grid.RowDefinitions.Add(new(){Height=GridLength.Auto});
-        var card=Card(detail);grid.Children.Add(list);grid.Children.Add(card);
+        var card=Card(null);grid.Children.Add(list);grid.Children.Add(card);
         grid.SizeChanged+=(_,e)=>{
             bool wide=e.NewSize.Width>700;
             grid.ColumnDefinitions[0].Width=wide?new GridLength(226):new GridLength(1,GridUnitType.Star);
@@ -122,15 +122,19 @@ public sealed partial class App
         };
         void Edit(ConversionPreset p,bool create)
         {
-            detail.Children.Clear();
+            var detail=Column(12);card.Child=detail;
             var name=Field(L("预设名称（用 / 分组）","Preset name (use / for groups)"),p.FullName);
             var types=Field(L("输入扩展名","Input extensions"),string.Join(", ",p.InputTypes));
             var template=Field(L("文件名模板","File name template"),p.OutputFileNameTemplate);
             var action=Choose(L("转换成功后处理原文件","After successful conversion"),Enum.GetNames<InputPostConversionAction>(),p.InputPostConversionAction.ToString());
             var format=Choose(L("输出格式","Output format"),Enum.GetNames<OutputType>().Skip(1),p.OutputType.ToString());
-            var options=Column(12);
-            var readOptions=Editors(p,options);
-            format.SelectionChanged+=(_,_)=>readOptions=Editors(new ConversionPreset("new",Enum.Parse<OutputType>((string)format.SelectedItem),"png"),options);
+            var options=new Border();
+            var fields=Column(12);options.Child=fields;
+            var readOptions=Editors(p,fields);
+            format.SelectionChanged+=(_,_)=>{
+                if(format.SelectedItem is string selected && Enum.TryParse<OutputType>(selected,out var output))
+                    Try(()=>{var next=Column(12);readOptions=Editors(new ConversionPreset("new",output,"png"),next);options.Child=next;});
+            };
             foreach(var el in new UIElement[]{name,format,types,template,action,options})detail.Children.Add(el);
             var bar=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
             var order=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
@@ -153,14 +157,14 @@ public sealed partial class App
                 cfg.ConversionPresets.Move(pos,pos+delta);Apply(cfg);list.SelectedItem=p;
             }
             bar.Children.Add(Button(L("复制","Copy"),()=>Edit(new ConversionPreset(p.ShortName+L(" 副本"," copy"),p),true)));
-            order.Children.Add(Button(L("上移","Up"),()=>Move(-1)));
-            order.Children.Add(Button(L("下移","Down"),()=>Move(1)));
+            order.Children.Add(Button(L("上移","Up"),()=>Try(()=>Move(-1))));
+            order.Children.Add(Button(L("下移","Down"),()=>Try(()=>Move(1))));
             bar.Children.Add(Button(L("删除预设","Delete preset"),async ()=>{
                 var dlg=new ContentDialog{XamlRoot=page.XamlRoot,Title=L("删除 ","Delete ")+p.FullName+"？",PrimaryButtonText=L("删除","Delete"),CloseButtonText=L("返回","Back")};
                 if(await dlg.ShowAsync()==ContentDialogResult.Primary)Try(()=>{cfg.ConversionPresets.Remove(p);Apply(cfg);Render(2);});
             }));
         }
-        list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is ConversionPreset p)Edit(p,false);};
+        list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is ConversionPreset p)Try(()=>Edit(p,false));};
         page.Children.Add(Row(Button(L("新建预设","New preset"),()=>Edit(new ConversionPreset(L("新预设","New preset"),OutputType.Png,"jpg"){OutputFileNameTemplate="(p)(f)"},true),true),
             Button(L("导入 XML","Import XML"),async ()=>{var paths=await Pick(true);Try(()=>{foreach(var f in paths)cfg.Merge(service.Read(f));Apply(cfg);Render(2);});}),
             Button(L("导出设置","Export settings"),async ()=>{
@@ -168,7 +172,7 @@ public sealed partial class App
                 p.FileTypeChoices.Add("XML",new List<string>{".xml"});
                 var file=await p.PickSaveFileAsync();if(file!=null)Try(()=>Save(cfg,file.Path));
             })));
-        page.Children.Add(grid);list.SelectedIndex=0;
+        page.Children.Add(grid);if(list.Items.Count>0)list.SelectedIndex=0;
     }
     async void About()
     {
@@ -185,6 +189,7 @@ public sealed partial class App
         body.Children.Add(name);body.Children.Add(version);
         body.Children.Add(new HyperlinkButton{Content=url,NavigateUri=new Uri(url),HorizontalAlignment=HorizontalAlignment.Center});
         try{await new ContentDialog{XamlRoot=page.XamlRoot,RequestedTheme=page.ActualTheme,Title=L("关于","About"),Content=body,CloseButtonText=L("关闭","Close")}.ShowAsync();}
+        catch(Exception ex){ShowActionError(ex);}
         finally{aboutOpen=false;}
     }
 }

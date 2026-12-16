@@ -2,6 +2,10 @@ using System;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
 using WinRT.Interop;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
 namespace Fluent;
 sealed class Tray: IDisposable
 {
@@ -24,11 +28,7 @@ sealed class Tray: IDisposable
     [DllImport("user32.dll")]static extern uint RegisterWindowMessageW([MarshalAs(UnmanagedType.LPWStr)]string name);
     [DllImport("user32.dll")]static extern bool DestroyIcon(nint icon);
     [DllImport("user32.dll")]static extern nint LoadIconW(nint h,int id);
-    [DllImport("user32.dll")]static extern nint CreatePopupMenu();
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern bool AppendMenuW(nint menu,uint flags,nuint id,string text);
     [DllImport("user32.dll")]static extern bool GetCursorPos(out System.Drawing.Point pt);
-    [DllImport("user32.dll")]static extern int TrackPopupMenu(nint menu,uint flags,int x,int y,int reserved,nint h,nint rect);
-    [DllImport("user32.dll")]static extern bool DestroyMenu(nint menu);
     [DllImport("user32.dll")]static extern bool SetForegroundWindow(nint h);
     [DllImport("user32.dll")]static extern uint GetDpiForSystem();
     [DllImport("user32.dll")]static extern int GetSystemMetricsForDpi(int index,uint dpi);
@@ -36,7 +36,58 @@ sealed class Tray: IDisposable
     readonly nint owned;
     Icon icon; readonly Hook hook;
     public bool Ready {get;}
-    public Tray(Window window,Action open,Action tasks,Action cancel,Func<bool> running)
+    Window popup;
+    void ShowMenu(Window owner,bool busy,Action open,Action history,Action cancel,Action exit)
+    {
+        if(popup==null){
+            popup=new Window{ExtendsContentIntoTitleBar=true};
+            var app=popup.AppWindow;
+            app.IsShownInSwitchers=false;
+            var presenter=(OverlappedPresenter)app.Presenter;
+            presenter.SetBorderAndTitleBar(false,false);
+            presenter.IsResizable=false;
+            presenter.IsAlwaysOnTop=true;
+            popup.Activated+=(_,e)=>{
+                if(e.WindowActivationState==WindowActivationState.Deactivated)popup?.AppWindow.Hide();
+            };
+            app.Closing+=(_,e)=>{if(popup!=null){e.Cancel=true;app.Hide();}};
+        }
+        var menu=new StackPanel{Spacing=2,Padding=new Thickness(5),
+            RequestedTheme=((FrameworkElement)owner.Content).ActualTheme};
+        bool dark=menu.RequestedTheme==ElementTheme.Dark;
+        menu.Background=new SolidColorBrush(dark?Windows.UI.Color.FromArgb(255,36,36,39):Windows.UI.Color.FromArgb(255,250,250,252));
+        void Item(string text,Action action){
+            var button=new Button{Content=text,FontSize=13,Height=30,CornerRadius=new CornerRadius(5),
+                HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left,
+                Padding=new Thickness(11,0,11,0),Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
+            button.Click+=(_,_)=>{popup.AppWindow.Hide();action();};
+            menu.Children.Add(button);
+        }
+        Item(busy?App.L("显示转换进度","Show progress"):App.L("显示主窗口","Show window"),open);
+        Item(App.L("历史任务","History"),history);
+        if(busy)Item(App.L("取消全部…","Cancel all…"),cancel);
+        menu.Children.Add(new Border{Height=1,Margin=new Thickness(6,3,6,3),
+            Background=new SolidColorBrush(dark?Microsoft.UI.Colors.White:Microsoft.UI.Colors.Black),Opacity=.14});
+        Item(App.L("退出","Exit"),exit);
+        menu.KeyDown+=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Escape)popup.AppWindow.Hide();};
+        popup.Content=menu;
+        GetCursorPos(out var pt);
+        var area=DisplayArea.GetFromPoint(new PointInt32(pt.X,pt.Y),DisplayAreaFallback.Primary).WorkArea;
+        var win=popup.AppWindow;
+        win.Move(new PointInt32(area.X,area.Y));
+        var handle=WindowNative.GetWindowHandle(popup);
+        double scale=GetDpiForWindow(handle)/96d;
+        int width=(int)Math.Ceiling(148*scale),height=(int)Math.Ceiling((busy?153:121)*scale);
+        win.MoveAndResize(new RectInt32(Math.Clamp(pt.X-width/2,area.X,area.X+area.Width-width),
+            Math.Clamp(pt.Y-height,area.Y,area.Y+area.Height-height),width,height));
+        int round=2;
+        DwmSetWindowAttribute(handle,33,ref round,4);
+        popup.Activate();
+        SetForegroundWindow(handle);
+    }
+    [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(nint h,int key,ref int value,int size);
+    [DllImport("user32.dll")]static extern uint GetDpiForWindow(nint h);
+    public Tray(Window window,Action open,Action tasks,Action cancel,Func<bool> running,Action exit)
     {
         var h=WindowNative.GetWindowHandle(window);
         var dpi=GetDpiForSystem();
@@ -48,21 +99,14 @@ sealed class Tray: IDisposable
             if(m==restart && restart!=0){icon.flags=7;Shell_NotifyIconW(0,ref icon);}
             if(m!=icon.message)return DefSubclassProc(hw,m,w,l);
             if(l==0x202)window.DispatcherQueue.TryEnqueue(()=>open());
-            if(l==0x205){
-                var menu=CreatePopupMenu();
-                var busy=running();
-                AppendMenuW(menu,0,1,busy?App.L("显示转换进度","Show progress"):App.L("显示窗口","Show window"));
-                AppendMenuW(menu,0,2,App.L("历史任务","History"));
-                if(busy)AppendMenuW(menu,0,3,App.L("取消全部…","Cancel all…"));
-                GetCursorPos(out var pt);SetForegroundWindow(hw);
-                int n=TrackPopupMenu(menu,0x102,pt.X,pt.Y,0,hw,0);
-                DestroyMenu(menu);
-                if(n!=0)window.DispatcherQueue.TryEnqueue(()=>{if(n==1)open();else if(n==2)tasks();else if(running())cancel();});
-            }
+            if(l==0x205)window.DispatcherQueue.TryEnqueue(()=>{
+                try{ShowMenu(window,running(),open,tasks,cancel,exit);}
+                catch(Exception ex){FileConverter.Diagnostics.Debug.Log(ex.Message);open();}
+            });
             return 0;
         };
         Ready=SetWindowSubclass(h,hook,1,0)&&Shell_NotifyIconW(0,ref icon);
     }
     public void Notify(string message){icon.flags=16;icon.title="File Converter";icon.info=message;Shell_NotifyIconW(1,ref icon);}
-    public void Dispose(){Shell_NotifyIconW(2,ref icon);RemoveWindowSubclass(icon.hwnd,hook,1);if(owned!=0)DestroyIcon(owned);}
+    public void Dispose(){var closing=popup;popup=null;closing?.Close();Shell_NotifyIconW(2,ref icon);RemoveWindowSubclass(icon.hwnd,hook,1);if(owned!=0)DestroyIcon(owned);}
 }

@@ -1,11 +1,12 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
- <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="1.2.3" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUserOrMachine">
+ <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="1.2.4" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUserOrMachine">
   <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of File Converter is installed."/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
   <StandardDirectory Id="ProgramFiles64Folder">
    <Directory Id="INSTALLFOLDER" Name="FileConverter"/>
   </StandardDirectory>
   <StandardDirectory Id="ProgramMenuFolder"/>
+  <StandardDirectory Id="DesktopFolder"/>
   <Feature Id="Complete" Title="File Converter">
    <Files Include="bin\$(var.PayloadName)\**" Directory="INSTALLFOLDER">
     <Exclude Files="bin\$(var.PayloadName)\FileConverter.exe"/>
@@ -13,7 +14,8 @@
    </Files>
    <Component Directory="INSTALLFOLDER" Id="Main" Guid="E296FB40-B62B-491D-86CC-239D64CD50BB">
     <File Id="Exe" Source="bin\$(var.PayloadName)\FileConverter.exe">
-     <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="File Converter (WinUI 3)" WorkingDirectory="INSTALLFOLDER" Advertise="no"/>
+     <Shortcut Id="DesktopLaunch" Directory="DesktopFolder" Name="File Converter" WorkingDirectory="INSTALLFOLDER" Advertise="no"/>
+     <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="File Converter" WorkingDirectory="INSTALLFOLDER" Advertise="no"/>
     </File>
     <RegistryValue Root="HKMU" Key="Software\weskongxing\FileConverter" Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
     <RegistryValue Root="HKMU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Type="string" Value="[INSTALLFOLDER]FileConverterShell.dll"/>

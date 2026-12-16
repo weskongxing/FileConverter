@@ -47,16 +47,39 @@ internal static class Setup
             if(status==1605)continue;
             if(status!=0)return status;
             if(new Version(version.ToString())>Assembly.GetExecutingAssembly().GetName().Version)return 1638;
-            return Execute("/x "+code+" /qn /norestart /L*v \""+log+"\"",!machine);
+            return Execute("/x "+code+" /qn /norestart /L*v! \""+log+"\"",!machine);
         }
     }
 
-    static int Execute(string options,bool machine)
+    static int Execute(string options,bool machine,Wizard window=null,bool remove=false)
     {
         using(var installer=Process.Start(new ProcessStartInfo(
             Path.Combine(Environment.SystemDirectory,"msiexec.exe"),options){
             UseShellExecute=machine,Verb=machine?"runas":"",CreateNoWindow=true}))
         {
+            // Monitor executed operations in the flushed MSI log, including elevated installs.
+            if(window!=null){
+                int files=0;
+                StreamReader reader=null;
+                try{
+                    while(!installer.WaitForExit(100)){
+                        try{
+                            if(reader==null){
+                                var stream=new FileStream(window.Log,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+                                reader=new StreamReader(stream,System.Text.Encoding.Default,true);
+                            }
+                            string line;
+                            while((line=reader.ReadLine())!=null){
+                                if(line.Contains(remove?"FileRemove(":"FileCopy("))
+                                    window.Report(10+Math.Min(68,68*++files/Payload.Files));
+                                else if(line.Contains("CustomActionSchedule(Action=CompactBinaries"))window.Report(80);
+                                else if(line.Contains("CustomActionSchedule(Action=AddIdentity"))window.Report(93);
+                                else if(line.Contains("End(Checksum="))window.Report(98);
+                            }
+                        }catch(IOException){}catch(UnauthorizedAccessException){}
+                    }
+                }finally{if(reader!=null)reader.Dispose();}
+            }
             installer.WaitForExit();
             return installer.ExitCode;
         }
@@ -127,9 +150,14 @@ internal static class Setup
             using (var output = new FileStream(package, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 created = true;
-                resource.CopyTo(output);
+                var buffer=new byte[262144];
+                int bytes;
+                while((bytes=resource.Read(buffer,0,buffer.Length))>0){
+                    output.Write(buffer,0,bytes);
+                    if(window!=null)window.Report((int)(10*output.Position/resource.Length));
+                }
             }
-            var options = (uninstall ? "/x " : "/i ") + "\"" + package + "\" /norestart /L*v \"" + log + "\"";
+            var options = (uninstall ? "/x " : "/i ") + "\"" + package + "\" /norestart /L*v! \"" + log + "\"";
             options += " /qn";
             options += " ALLUSERS=2 MSIINSTALLPERUSER=" + (machine ? "\"\"" : "1");
             if (!uninstall)
@@ -139,10 +167,10 @@ internal static class Setup
             if(!uninstall && Existing(!machine)!=null){
                 int removed=RemoveOtherScope(machine,log);
                 if(removed!=0 && removed!=3010)return removed;
-                int result=Execute(options,machine);
+                int result=Execute(options,machine,window,uninstall);
                 return result==0?removed:result;
             }
-            return Execute(options,machine);
+            return Execute(options,machine,window,uninstall);
         }
         catch (Exception ex)
         {
@@ -322,7 +350,7 @@ internal sealed class Wizard : Form
         primary.Click+=Start;
         FormClosing+=delegate(object sender,FormClosingEventArgs e){ if(busy && e.CloseReason==CloseReason.UserClosing)e.Cancel=true; };
         progress.SetBounds(S(34),S(260),S(468),S(6));
-        progress.Style=ProgressBarStyle.Marquee;
+        progress.Style=ProgressBarStyle.Continuous;
         progress.Visible=false;
         Controls.Add(progress);
         ApplyTheme();
@@ -386,6 +414,23 @@ internal sealed class Wizard : Form
         AccessibleName=title+" "+description;
         Invalidate();
     }
+    int reported;
+    public void Report(int percent)
+    {
+        if(percent<=reported)return;
+        reported=percent;
+        BeginInvoke((Action)delegate {
+            progress.Value=percent;
+            if(percent>=10 && !finished){
+                heading=(uninstall?L("正在卸载","Uninstalling"):L("正在安装","Installing"))+"   "+percent+"%";
+                if(!uninstall && percent>=80)
+                    detail=percent>=93?L("正在注册右键菜单并完成安装。","Registering Explorer commands and finishing setup."):
+                        L("正在压缩应用文件。","Compressing application files.");
+                Invalidate();
+            }
+        });
+    }
+
     public void Installing()
     {
         BeginInvoke((Action)delegate {
@@ -436,6 +481,7 @@ internal sealed class Wizard : Form
         progress.Visible=true;
         UpdatePage(L("正在准备","Preparing"),L("正在解包，请稍候。","Unpacking files. Please wait."));
         Result=await Task.Run(()=>Setup.Run(classic,uninstall,this,machine,directory));
+        if(Result==0 || Result==3010){progress.Value=100;await Task.Delay(260);}
         finished=true;busy=false;progress.Visible=false;
         primary.Enabled=secondary.Enabled=true;
         bool ok=Result==0 || Result==3010;

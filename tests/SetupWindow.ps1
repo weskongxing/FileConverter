@@ -30,6 +30,7 @@ try{
  $p=[Diagnostics.Process]::Start($Exe,$arg)
  $clock=[Diagnostics.Stopwatch]::StartNew()
  $started=$false
+ $lastProgress=0
  while(!$p.HasExited){
     [Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 80
@@ -38,6 +39,13 @@ try{
     if($p.MainWindowHandle -eq [IntPtr]::Zero){continue}
     $w=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
     $all=$w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+    if($started){
+        $bar=$all|Where-Object {$_.Current.ClassName -like '*PROGRESS*'}|Select-Object -First 1
+        if($bar){
+            $value=[ConsoleMonitor]::SendMessage([IntPtr]$bar.Current.NativeWindowHandle,1032,[IntPtr]::Zero,$null).ToInt32()
+            if($value -gt $lastProgress){ if($value -gt 10 -and $value -lt 100){$intermediate=$true};$lastProgress=$value }
+        }
+    }
     if(!$started -and !$Remove){
         $custom=$all|Where-Object {$_.Current.Name -in '自定义安装','Custom installation'}|Select-Object -First 1
         if(!$custom){continue}
@@ -71,6 +79,8 @@ try{
     }
  }
  [Windows.Forms.Application]::DoEvents()
+ if(!$Remove -and !$intermediate){throw "No intermediate installation progress"}
+ "Progress $lastProgress"
  "Exit=$($p.ExitCode) console shows=$([ConsoleMonitor]::Count)"
  if(!$started -or $p.ExitCode -ne 0 -or [ConsoleMonitor]::Count){throw 'Interactive setup failed'}
 }finally{$null=[ConsoleMonitor]::UnhookWinEvent($hook)}

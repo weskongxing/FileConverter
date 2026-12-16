@@ -85,7 +85,12 @@ public sealed partial class App
             if(Running || monitor?.AppWindow.IsVisible==true)ShowProgress();
             else if(main!=null){main.AppWindow.Show();main.Activate();}
             else OpenMain(0);
-        },()=>OpenMain(1),ConfirmExit,()=>Running);
+        },()=>OpenMain(1),ConfirmExit,()=>Running,()=>{
+            if(Running){ConfirmExit();return;}
+            main?.AppWindow.Hide();
+            monitor?.AppWindow.Hide();
+            FinishIfIdle();
+        });
     }
     void ShowProgress()
     {
@@ -105,6 +110,16 @@ public sealed partial class App
             var items=Column(14);
             var title=Text("",16);
             var cancel=Button(L("取消组","Cancel group"),()=>{foreach(var w in b.Items)w.Cancel();});
+            // Align to the measured header action, independent of the chevron and theme padding.
+            items.SizeChanged+=(_,_)=>items.DispatcherQueue.TryEnqueue(AlignActions);
+            void AlignActions(){
+                if(!items.IsLoaded || !cancel.IsLoaded || items.ActualWidth<=0)return;
+                var edge=cancel.TransformToVisual(items).TransformPoint(new Windows.Foundation.Point(cancel.ActualWidth,0)).X;
+                var inset=Math.Max(0,items.ActualWidth+items.Margin.Right-edge);
+                if(Math.Abs(items.Margin.Right-inset)>.5)items.Margin=new Thickness(0,0,inset,0);
+            }
+            items.Loaded+=(_,_)=>items.DispatcherQueue.TryEnqueue(AlignActions);
+            cancel.SizeChanged+=(_,_)=>cancel.DispatcherQueue.TryEnqueue(AlignActions);
             var expander=new Expander{CornerRadius=new CornerRadius(10),Header=Row(title,cancel),Content=items,IsExpanded=true,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
             progress.Children.Add(expander);
             int lastCount=-1;
@@ -219,7 +234,7 @@ public sealed partial class App
                 if(remember.IsChecked==true){cfg.CloseMode="Background";SettingsService.Apply(cfg);}
                 HideProgress();
             }
-        }finally{asking=false;}
+        }catch(Exception ex){totals.Text=ex.Message;}finally{asking=false;}
     }
     async void ConfirmExit()
     {
@@ -231,6 +246,6 @@ public sealed partial class App
             var pending=batches.SelectMany(b=>b.Items).Where(w=>!w.Finished).ToArray();
             var dialog=new ContentDialog{XamlRoot=progress.XamlRoot,Title=L("取消全部转换？","Cancel all conversions?"),Content=L("将取消 ","Cancel ")+pending.Length+L(" 项任务。不可中断的任务将等待收尾。"," tasks. Non-interruptible tasks will finish."),PrimaryButtonText=L("取消任务","Cancel tasks"),CloseButtonText=L("返回","Back"),DefaultButton=ContentDialogButton.Close};
             if(await dialog.ShowAsync()==ContentDialogResult.Primary)foreach(var w in pending)w.Cancel();
-        }finally{asking=false;}
+        }catch(Exception ex){totals.Text=ex.Message;}finally{asking=false;}
     }
 }

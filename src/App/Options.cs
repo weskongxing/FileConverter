@@ -42,7 +42,6 @@ public sealed partial class App
     };
     static Func<ConversionPreset> Editors(ConversionPreset p,StackPanel container)
     {
-        container.Children.Clear();
         var getters=new Dictionary<string,Func<string>>();
         foreach(var (key,value) in p.Settings)
         {
@@ -112,7 +111,7 @@ public sealed partial class App
             }
             catch(Exception ex){e.Cancel=true;panel.Children.Insert(0,Text(ex.Message));}
         };
-        await dialog.ShowAsync();
+        try{await dialog.ShowAsync();}catch(Exception ex){ShowActionError(ex);}
     }
 
     void Shortcuts()

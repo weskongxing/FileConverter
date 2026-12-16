@@ -14,13 +14,14 @@ if($Machine -or $CustomPath){$Interactive=$true}
 if((Test-Path 'HKLM:\Software\weskongxing\FileConverter') -or (Test-Path 'HKCU:\Software\weskongxing\FileConverter')){throw 'Existing installation key'}
 $config=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverter'
 $menu='HKCU:\Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter'
-$shortcut="$env:APPDATA\Microsoft\Windows\Start Menu\Programs\File Converter (WinUI 3).lnk"
+$shortcut="$env:APPDATA\Microsoft\Windows\Start Menu\Programs\File Converter.lnk"
 $package='weskongxing.FileConverter'
 if($Machine){
  $menu=$menu.Replace('HKCU:','HKLM:')
- $shortcut="$env:ProgramData\Microsoft\Windows\Start Menu\Programs\File Converter (WinUI 3).lnk"
+ $shortcut="$env:ProgramData\Microsoft\Windows\Start Menu\Programs\File Converter.lnk"
 }
-if((Get-AppxPackage -Name $package) -or ((Test-Path $root) -and (Get-ChildItem -LiteralPath $root -Force -Recurse -File)) -or (Test-Path -LiteralPath $menu) -or (Test-Path $shortcut)){throw 'An existing installation was detected. Use a clean test account.'}
+$desktop=Join-Path ([Environment]::GetFolderPath($(if($Machine){'CommonDesktopDirectory'}else{'DesktopDirectory'}))) 'File Converter.lnk'
+if((Test-Path $desktop) -or (Get-AppxPackage -Name $package) -or ((Test-Path $root) -and (Get-ChildItem -LiteralPath $root -Force -Recurse -File)) -or (Test-Path -LiteralPath $menu) -or (Test-Path $shortcut)){throw 'An existing installation was detected. Use a clean test account.'}
 function Invoke-TestInstaller([string]$mode,[string]$variant){
  $setup=(Resolve-Path "Installer/bin/FileConverter-$release-$variant-Setup-x64.exe").Path
  if($Interactive){
@@ -74,10 +75,12 @@ try{
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/Compact.ps1" -Exe "$root\FileConverter.exe"
     if($LASTEXITCODE){throw "$variant installed menu failed"}
   }
+  if(!(Test-Path $desktop) -or !(Test-Path $shortcut)){throw "Missing shortcut"}
   "PASS installation $variant classicOnly=$ClassicOnly"
  }
 }finally{
  if($installed){Invoke-TestInstaller 'x' $installed}
+ if($installed -and (Test-Path $desktop)){throw "Desktop shortcut remains"}
  "Remaining appx: "+[bool](Get-AppxPackage -Name $package)
  "Remaining classic: "+(Test-Path -LiteralPath $menu)
  "Remaining executable: "+(Test-Path "$root\FileConverter.exe")
