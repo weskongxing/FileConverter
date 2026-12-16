@@ -1,5 +1,9 @@
 # File Converter 开发版验收记录
 
+## 0.1.9 · 2026-12-16
+
+通过 tests/Install.ps1 -Interactive -Edition Full 和 Lite 分别执行实际安装、卸载，点击自定义安装器按钮并核对应用启动、右键注册和配置。四次操作退出码均为 0。tests/SetupWindow.ps1 监听 EVENT_OBJECT_SHOW，两种终端窗口类 ConsoleWindowClass 和 CASCADIA_HOSTING_WINDOW_CLASS 显示计数均为 0。两版均有 10 个文件完成压缩。检查 Full 中文版安装首页截图。未覆盖其他电脑、旧版卸载器或系统安全提示。
+
 ## 0.1.8 · 2026-12-16
 
 | x64 版本 | EXE 字节 | 安装目录文件字节 | 本机 compact 报告的存储字节 |

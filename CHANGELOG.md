@@ -1,5 +1,10 @@
 # Change Log
 
+## 0.1.9 · 2026-12-16
+
+- Add a bilingual setup window for Lite and Full, with progress, completion and error states.
+- Run Windows Installer silently and launch compression and Explorer registration helpers without allocating a console.
+
 ## 0.1.8 · 2026-12-16
 
 - Offer Lite and Full x64 installers with in-place edition switching.

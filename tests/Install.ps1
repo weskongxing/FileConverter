@@ -1,4 +1,4 @@
-param([switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu)
+param([switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu,[switch]$Interactive)
 $ErrorActionPreference='Stop'
 $version=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Version
 $release=$version -replace '\.0$',''
@@ -10,6 +10,10 @@ $package='weskongxing.FileConverter'
 if((Get-AppxPackage -Name $package) -or ((Test-Path $root) -and (Get-ChildItem -LiteralPath $root -Force -Recurse -File)) -or (Test-Path -LiteralPath $menu) -or (Test-Path $shortcut)){throw 'An existing installation was detected. Use a clean test account.'}
 function Invoke-TestInstaller([string]$mode,[string]$variant){
  $setup=(Resolve-Path "Installer/bin/FileConverter-$release-$variant-Setup-x64.exe").Path
+ if($Interactive){
+    & "$PSScriptRoot/SetupWindow.ps1" -Exe $setup -Remove:($mode -eq 'x')
+    return
+ }
  $options='/quiet'
  if($ClassicOnly){$options+=' /classic-only'}
  if($mode -eq 'x'){$options+=' /uninstall'}

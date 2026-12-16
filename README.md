@@ -22,7 +22,7 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 0.1.4 起，MSI 安装主程序时无需启动 WinUI 窗口。开发包在 Windows 11 环境尝试注册现代菜单，失败时仍会安装经典菜单。可在设置中查看注册提示并重试。安装程序不会自动启用开发者模式。
 
-运行 `FileConverter-0.1.8-Lite-Setup-x64.exe` 或 `FileConverter-0.1.8-Full-Setup-x64.exe`。单文件 EXE 内嵌已签名的 MSI，调用 Windows Installer 完成当前用户安装，退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
+运行 `FileConverter-0.1.9-Lite-Setup-x64.exe` 或 `FileConverter-0.1.9-Full-Setup-x64.exe`。安装窗口显示当前版本与运行时说明。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
 
 ## 输出和历史
 

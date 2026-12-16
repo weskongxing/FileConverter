@@ -81,13 +81,15 @@ try {
  }
  & "$sdk/signtool.exe" sign /fd SHA256 @sign @files
  Assert-ToolExit 'Signing'
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:bin\Worker-$Edition.exe" Worker.cs
+ Assert-ToolExit 'Windowless MSI helper'
  $appPri=if($Edition -eq "Lite"){"FileConverter.App.pri"}else{"FileConverter.pri"}
  & ./bin/tools/wix.exe build Product.wxs -d "PayloadName=$payload" -d "Edition=$Edition" -d "AppPri=$appPri" -arch x64 -intermediateFolder bin/obj$Edition -o bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI'
  & "$sdk/signtool.exe" sign /fd SHA256 @sign bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI signing'
  $setup="bin\FileConverter-$release-$Edition-Setup-x64.exe"
- & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" Setup.cs bin\SetupVersion.cs
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" Setup.cs bin\SetupVersion.cs
  Assert-ToolExit 'Setup EXE'
  & "$sdk/signtool.exe" sign /fd SHA256 @sign $setup
  Assert-ToolExit 'Setup EXE signing'

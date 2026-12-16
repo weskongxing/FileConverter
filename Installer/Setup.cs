@@ -1,9 +1,13 @@
-// Single-file x64 bootstrapper using the Windows inbox .NET Framework.
+﻿// Single-file x64 bootstrapper using the Windows inbox .NET Framework.
 using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Windows.Forms;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 
 [assembly: AssemblyTitle("File Converter Setup")]
 [assembly: AssemblyProduct("File Converter")]
@@ -26,9 +30,25 @@ internal static class Setup
             }
         }
 
+        if (quiet) return Run(classic, uninstall, null);
+        try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
+        Application.EnableVisualStyles();
+        using (var window = new Wizard(classic, uninstall))
+        {
+            Application.Run(window);
+            return window.Result;
+        }
+    }
+
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+
+    internal static int Run(bool classic, bool uninstall, Wizard window)
+    {
         var stem = Path.Combine(Path.GetTempPath(), "FileConverter-" + Guid.NewGuid().ToString("N"));
         var package = stem + ".msi";
         var log = stem + ".log";
+        if (window != null) window.Log = log;
         bool created = false;
         try
         {
@@ -39,22 +59,19 @@ internal static class Setup
                 resource.CopyTo(output);
             }
             var options = (uninstall ? "/x " : "/i ") + "\"" + package + "\" /norestart /L*v \"" + log + "\"";
-            if (quiet) options += " /qn";
+            options += " /qn";
+            if (window != null) window.Installing();
             if (classic && !uninstall) options += " FC_CLASSIC_ONLY=1";
             using (var installer = Process.Start(new ProcessStartInfo(
-                Path.Combine(Environment.SystemDirectory, "msiexec.exe"), options) { UseShellExecute = false }))
+                Path.Combine(Environment.SystemDirectory, "msiexec.exe"), options) { UseShellExecute = false, CreateNoWindow = true }))
             {
                 installer.WaitForExit();
-                int code = installer.ExitCode;
-                if (!quiet && code != 0 && code != 3010 && code != 1602)
-                    MessageBox.Show("Windows Installer (" + code + ")\n" + log, "File Converter Setup",
-                        MessageBoxButtons.OK, MessageBoxIcon.Error);
-                return code;
+                return installer.ExitCode;
             }
         }
         catch (Exception ex)
         {
-            if (!quiet) MessageBox.Show(ex.Message, "File Converter Setup", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (window != null) window.Failure = ex.Message;
             return 1603;
         }
         finally
@@ -66,5 +83,155 @@ internal static class Setup
                 catch (UnauthorizedAccessException) { }
             }
         }
+    }
+}
+
+internal sealed class Wizard : Form
+{
+#if Lite
+    const string Edition = "Lite";
+#else
+    const string Edition = "Full";
+#endif
+    public int Result = 1602;
+    public string Log, Failure;
+    readonly bool classic, uninstall;
+    readonly bool zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+    readonly Button primary = new Button(), secondary = new Button();
+    readonly ProgressBar progress = new ProgressBar();
+    readonly Color accent = Color.FromArgb(0, 99, 177);
+    readonly Color ink = Color.FromArgb(24, 36, 56);
+    readonly Color muted = Color.FromArgb(74, 93, 116);
+    readonly float scale;
+    string heading, detail;
+    bool busy, finished;
+    string L(string cn, string en) { return zh ? cn : en; }
+    int S(int n) { return (int)Math.Round(n * scale); }
+
+    internal Wizard(bool classicOnly, bool remove)
+    {
+        classic=classicOnly; uninstall=remove;
+        using(var g=CreateGraphics()) scale=g.DpiX/96f;
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        Text="File Converter "+Edition+L(remove?" 卸载":" 安装",remove?" Uninstall":" Setup");
+        FormBorderStyle=FormBorderStyle.FixedSingle;
+        MaximizeBox=false;
+        StartPosition=FormStartPosition.CenterScreen;
+        AutoScaleMode=AutoScaleMode.None;
+        DoubleBuffered=true;
+        ClientSize=new Size(S(536),S(374));
+        BackColor=Color.White;
+        Font=new Font(zh?"Microsoft YaHei UI":"Segoe UI",10);
+        heading=remove?L("卸载 File Converter","Uninstall File Converter"):L("安装 File Converter","Install File Converter");
+        detail=remove?L("将移除应用和右键菜单，保留你的预设、历史和转换文件。","Remove the app and Explorer commands. Presets, history and converted files will be kept."):
+            Edition=="Lite"?L("使用系统的 .NET 10 x64。首次启动时若缺少运行时，应用会提示下载。","Uses .NET 10 x64 on this PC. If missing, the app will offer a download at launch."):
+            L("已包含 .NET 10 运行时，安装后即可离线使用。","Includes the .NET 10 runtime for offline use.");
+        Configure(primary,370,remove?L("卸载","Uninstall"):L("安装","Install"),true);
+        Configure(secondary,234,L("取消","Cancel"),false);
+        AcceptButton=primary; CancelButton=secondary;
+        secondary.Click+=delegate { Close(); };
+        primary.Click+=Start;
+        FormClosing+=delegate(object sender,FormClosingEventArgs e){ if(busy && e.CloseReason==CloseReason.UserClosing)e.Cancel=true; };
+        progress.SetBounds(S(34),S(260),S(468),S(6));
+        progress.Style=ProgressBarStyle.Marquee;
+        progress.Visible=false;
+        Controls.Add(progress);
+    }
+
+    void Configure(Button b,int x,string title,bool main)
+    {
+        b.SetBounds(S(x),S(315),S(132),S(37));
+        b.Text=title;
+        b.BackColor=main?accent:Color.FromArgb(239,243,248);
+        b.ForeColor=main?Color.White:ink;
+        b.FlatStyle=FlatStyle.Flat;
+        b.FlatAppearance.BorderSize=0;
+        b.Cursor=Cursors.Hand;
+        using(var path=Round(new Rectangle(0,0,b.Width,b.Height),S(6)))b.Region=new Region(path);
+        Controls.Add(b);
+    }
+
+    static GraphicsPath Round(Rectangle r,int radius)
+    {
+        int d=2*radius;
+        var path=new GraphicsPath();
+        path.AddArc(r.Left,r.Top,d,d,180,90);
+        path.AddArc(r.Right-d,r.Top,d,d,270,90);
+        path.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);
+        path.AddArc(r.Left,r.Bottom-d,d,d,90,90);
+        path.CloseFigure();
+        return path;
+    }
+
+    void Draw(Graphics g,string value,int x,int y,int width,int height,int size,Color color,bool bold)
+    {
+        using(var font=new Font(Font.FontFamily,size,bold?FontStyle.Bold:FontStyle.Regular))
+            TextRenderer.DrawText(g,value,font,new Rectangle(S(x),S(y),S(width),S(height)),color,
+                TextFormatFlags.WordBreak|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        Graphics g=e.Graphics;
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        var banner=new Rectangle(0,0,S(536),S(112));
+        using(var fill=new LinearGradientBrush(banner,Color.FromArgb(221,239,255),Color.FromArgb(230,229,255),18f))
+            g.FillRectangle(fill,banner);
+        using(var pen=new Pen(Color.FromArgb(90,255,255,255),S(16)))
+            for(int i=0;i<3;i++)g.DrawEllipse(pen,S(350+42*i),S(-66),S(210),S(210));
+        g.DrawIcon(Icon,new Rectangle(S(34),S(24),S(64),S(64)));
+        Draw(g,"File Converter",116,26,370,38,19,ink,true);
+        Draw(g,Edition+"    ·    "+Assembly.GetExecutingAssembly().GetName().Version.ToString(3)+"    ·    Windows x64",117,66,370,28,10,muted,false);
+        Draw(g,heading,34,137,468,38,16,ink,true);
+        Draw(g,detail,34,183,468,68,11,muted,false);
+        if(!busy && !finished)Draw(g,classic?L("仅安装经典右键菜单","Classic Explorer menu only"):L("仅对当前用户生效","For the current user"),34,254,468,28,10,muted,false);
+        g.DrawLine(Pens.Gainsboro,0,S(292),ClientSize.Width,S(292));
+    }
+
+    void UpdatePage(string title,string description)
+    {
+        heading=title;detail=description;
+        AccessibleName=title+" "+description;
+        Invalidate();
+    }
+    public void Installing()
+    {
+        BeginInvoke((Action)delegate {
+            UpdatePage(uninstall?L("正在卸载","Uninstalling"):L("正在安装","Installing"),
+                uninstall?L("正在移除应用及资源管理器菜单。","Removing the app and Explorer commands."):
+                L("正在复制并压缩程序文件，配置资源管理器右键菜单。","Copying and compressing files and configuring Explorer commands."));
+        });
+    }
+
+    async void Start(object sender,EventArgs e)
+    {
+        if(finished)
+        {
+            if(Result!=0 && Result!=3010 && File.Exists(Log))
+            {
+                try { Process.Start(Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+Log+"\""); }
+                catch(Exception ex){MessageBox.Show(ex.Message);}
+            }
+            else Close();
+            return;
+        }
+        if(busy)return;
+        busy=true;
+        primary.Enabled=secondary.Enabled=false;
+        progress.Visible=true;
+        UpdatePage(L("正在准备","Preparing"),L("正在解包，请稍候。","Unpacking files. Please wait."));
+        Result=await Task.Run(()=>Setup.Run(classic,uninstall,this));
+        finished=true;busy=false;progress.Visible=false;
+        primary.Enabled=secondary.Enabled=true;
+        bool ok=Result==0 || Result==3010;
+        secondary.Visible=!ok && File.Exists(Log);
+        secondary.Text=L("关闭","Close");
+        primary.Text=secondary.Visible?L("查看日志","View log"):L("完成","Finish");
+        UpdatePage(ok?(uninstall?L("卸载完成","Uninstalled"):L("安装完成","Installation complete")):
+            L("操作未完成","Setup failed"),ok?(Result==3010?L("请重新启动 Windows 以完成更改。","Restart Windows to finish."):
+            uninstall?L("你的个人设置和转换文件已保留。","Your settings and converted files have been kept."):
+            L("可从开始菜单打开 File Converter，或右键单击文件开始转换。","Open File Converter from Start or right-click a file to convert it.")):
+            Failure??L("Windows Installer 错误 ","Windows Installer error ")+Result);
     }
 }
