@@ -12,7 +12,7 @@ namespace Fluent;
 public sealed partial class App
 {
     static FontIcon Glyph(string glyph,int size=22)=>new(){Glyph=glyph,FontSize=size,
-        Foreground=(Brush)Current.Resources["AccentTextFillColorPrimaryBrush"]};
+        Foreground=Current is App app && !string.IsNullOrEmpty(app.cfg?.Accent)?new SolidColorBrush(AccentColor(app.cfg.Accent)):new SolidColorBrush(new Windows.UI.ViewManagement.UISettings().GetColorValue((Current as App)?.cfg?.Theme=="Light"?Windows.UI.ViewManagement.UIColorType.AccentDark1:Windows.UI.ViewManagement.UIColorType.AccentLight2))};
     static StackPanel Caption(string name,string note)
     {
         var p=Column(3);p.VerticalAlignment=VerticalAlignment.Center;
@@ -27,13 +27,13 @@ public sealed partial class App
         return grid;
     }
     static string Label(string key)=>key switch{
-        "EnableAudio"=>"包含音频","EnableVideo"=>"包含视频","AudioBitrate"=>"音频码率 (kbps)",
-        "AudioEncodingMode"=>"音频编码模式","AudioChannelCount"=>"声道数（0 为自动）",
-        "VideoQuality"=>"视频质量","VideoEncodingSpeed"=>"编码速度","VideoScale"=>"视频缩放比例",
-        "VideoFramesPerSecond"=>"帧率","ImageQuality"=>"图片质量","ImageScale"=>"图片缩放比例",
-        "ImageMaximumSize"=>"最大尺寸（像素）","ImageClampSizePowerOf2"=>"按 2 的幂限制尺寸",
-        "ImageRotation" or "VideoRotation"=>"旋转角度","FFMPEGCustomCommand"=>"FFmpeg 自定义参数",
-        "EnableFFMPEGCustomCommand"=>"使用自定义 FFmpeg 参数",_=>key
+        "EnableAudio"=>L("包含音频","Include audio"),"EnableVideo"=>L("包含视频","Include video"),"AudioBitrate"=>L("音频码率 (kbps)","Audio bitrate (kbps)"),
+        "AudioEncodingMode"=>L("音频编码模式","Audio encoding"),"AudioChannelCount"=>L("声道数（0 为自动）","Channels (0 for automatic)"),
+        "VideoQuality"=>L("视频质量","Video quality"),"VideoEncodingSpeed"=>L("编码速度","Encoding speed"),"VideoScale"=>L("视频缩放比例","Video scale"),
+        "VideoFramesPerSecond"=>L("帧率","Frame rate"),"ImageQuality"=>L("图片质量","Image quality"),"ImageScale"=>L("图片缩放比例","Image scale"),
+        "ImageMaximumSize"=>L("最大尺寸（像素）","Maximum size (pixels)"),"ImageClampSizePowerOf2"=>L("按 2 的幂限制尺寸","Clamp to a power of two"),
+        "ImageRotation" or "VideoRotation"=>L("旋转角度","Rotation"),"FFMPEGCustomCommand"=>L("FFmpeg 自定义参数","Custom FFmpeg arguments"),
+        "EnableFFMPEGCustomCommand"=>L("使用自定义 FFmpeg 参数","Use custom FFmpeg arguments"),_=>key
     };
     static Func<ConversionPreset> Editors(ConversionPreset p,StackPanel container)
     {
@@ -65,7 +65,7 @@ public sealed partial class App
                     string next=edit.Text.Trim();
                     if(key!="FFMPEGCustomCommand" && next!=value &&
                        (!double.TryParse(next,NumberStyles.Float,CultureInfo.InvariantCulture,out var number)||!double.IsFinite(number)||number<0))
-                        throw new ArgumentException("请检查"+title);
+                        throw new ArgumentException(L("请检查","Check ")+title);
                     return next;
                 };
             }
@@ -84,7 +84,7 @@ public sealed partial class App
         var panel=Column(12);
         var read=Editors(preset,panel);
         var dialog=new ContentDialog{Title=preset.FullName,Content=Scroll(panel),XamlRoot=page.XamlRoot,
-            PrimaryButtonText=group?"应用到本组":"应用",CloseButtonText="返回",DefaultButton=ContentDialogButton.Primary};
+            PrimaryButtonText=group?L("应用到本组","Apply to group"):L("应用","Apply"),CloseButtonText=L("返回","Back"),DefaultButton=ContentDialogButton.Primary};
         dialog.PrimaryButtonClick+=(_,e)=>{
             try{apply(read());}
             catch(Exception ex){e.Cancel=true;panel.Children.Insert(0,Text(ex.Message));}
@@ -94,16 +94,16 @@ public sealed partial class App
 
     void Shortcuts()
     {
-        page.Children.Add(Text("常用转换",18));
+        page.Children.Add(Text(L("常用转换","Quick conversions"),18));
         var grid=new Grid{ColumnSpacing=12,RowSpacing=12};
         grid.ColumnDefinitions.Add(new());grid.ColumnDefinitions.Add(new());
         grid.RowDefinitions.Add(new());grid.RowDefinitions.Add(new());
         int i=0;
         foreach(var (glyph,name,label,detail) in new[]{
-            ("\uE8D6","To Mp3","音频转 MP3","提取音轨或压缩音频"),
-            ("\uE714","To Mp4","视频转 MP4","转换视频格式"),
-            ("\uEB9F","To Webp","图片转 WebP","减小图片文件大小"),
-            ("\uEA90","To Pdf","文档转 PDF","转换兼容的文档与图片")})
+            ("\uE8D6","To Mp3",L("音频转 MP3","Audio to MP3"),L("提取音轨或压缩音频","Extract or compress audio")),
+            ("\uE714","To Mp4",L("视频转 MP4","Video to MP4"),L("转换视频格式","Convert video files")),
+            ("\uEB9F","To Webp",L("图片转 WebP","Images to WebP"),L("减小图片文件大小","Reduce file size")),
+            ("\uEA90","To Pdf",L("文档转 PDF","Documents to PDF"),L("转换兼容的文档与图片","Convert supported documents and images"))})
         {
             var choice=cfg.GetPresetFromName(name);
             if(choice==null)continue;

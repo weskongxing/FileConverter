@@ -2,6 +2,12 @@
 
 基于 [Tichau/FileConverter](https://github.com/Tichau/FileConverter) 的独立开发版，基线为 `5dce6c0`。面向 Windows 10 1809 及以上、Windows 11 x64。当前验证范围和已知差异见 [测试记录](VALIDATION.zh-CN.md)。
 
+本项目从 0.1.0 开始独立编号。早期 2.2.x 测试安装包的版本号较高，安装程序会阻止直接降级。可使用独立解压目录运行，先退出先前启动的同身份实例。保留 2.2.x 的用户配置和原有预设。
+
+## 外观和布局
+
+可选简体中文、English 或跟随系统。非中文系统默认使用英语。浅色、深色和系统主题均可使用。可选 Mica、Mica Alt、亚克力、细亚克力、纯色。点击强调色色块可关闭跟随系统并输入 RGB 或十六进制颜色。颜色需点应用确认。数字设置可按 Enter 或点击空白处提交。
+
 ## 使用
 
 解压完整自包含目录，启动 FileConverter.exe。主页可添加不同格式的文件，按兼容预设分组转换。任务中心列出各批次，来自资源管理器的后续转换复用同一进度窗口。Office 转换需要对应的桌面应用。
@@ -23,7 +29,7 @@ dotnet build FileConverter.sln -c Release
 dotnet run --project tests -c Release
 ./Installer/Pack.ps1
 ./tests/Shell.cmd
-powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bin/full/FileConverter.exe).Path
+powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bin/app/FileConverter.exe).Path
 ```
 
 在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1` 会实际安装并卸载 MSI。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。

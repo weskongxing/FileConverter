@@ -46,7 +46,12 @@ public sealed partial class App : Application
     string error;
     record Request(Guid Id,string Preset,string[] Files,bool Settings,bool Version);
     record Batch(string Title,Work[] Items);
-    public App(){InitializeComponent();}
+    public App(){
+        InitializeComponent();
+        UnhandledException+=(_,e)=>{
+            try{File.AppendAllText(Path.Combine(Home,"UI-errors.log"),e.Exception+Environment.NewLine);}catch(IOException){}
+        };
+    }
     bool Running=>batches.Any(b=>b.Items.Any(w=>!w.Finished));
 
     static Request ReadRequest()
@@ -108,7 +113,7 @@ public sealed partial class App : Application
                 await pipe.ConnectAsync(12000);
                 var bytes=JsonSerializer.SerializeToUtf8Bytes(req);
                 await pipe.WriteAsync(bytes);await pipe.WriteAsync(new byte[]{10});
-                if(pipe.ReadByte()!=1)throw new IOException("主实例未确认接收。");
+                if(pipe.ReadByte()!=1)throw new IOException(L("主实例未确认接收。","The main instance did not confirm receipt."));
                 Exit();return;
             }
             catch(Exception e){error=e.Message;ShowError();return;}
@@ -117,6 +122,7 @@ public sealed partial class App : Application
         FileConverter.Diagnostics.Debug.Message+=msg=>{lock(log){if(log.Count>1000)log.RemoveAt(0);log.Add(msg);}};
         try{cfg=service.Read(File.Exists(UserFile)?UserFile:Defaults);Apply(cfg);}
         catch(Exception e){error=e.Message;cfg=service.Read(Defaults);}
+        SetLanguage();
         center=new(cfg.MaximumNumberOfSimultaneousConversions);
         timer.Tick+=(_,_)=>Tick();
         _=Listen(DispatcherQueue.GetForCurrentThread());
@@ -154,7 +160,7 @@ public sealed partial class App : Application
             var p=cfg.GetPresetFromName(r.Preset);
             if(p!=null && r.Files.Length>0 && r.Files.All(f=>File.Exists(f)&&p.InputTypes.Contains(Extension(f))))
             { Submit(p,r.Files);return; }
-            error="预设与文件不匹配，或文件不存在。";
+            error=L("预设与文件不匹配，或文件不存在。","The preset is incompatible or the file is missing.");
         }
         inputs.AddRange(r.Files.Where(File.Exists));
         OpenMain(r.Settings?3:r.Version?4:0);
@@ -166,7 +172,14 @@ public sealed partial class App : Application
     {
         var b=new Button{Content=label,VerticalAlignment=VerticalAlignment.Center};
         AutomationProperties.SetName(b,label);
-        if(primary)b.Style=(Style)Current.Resources["AccentButtonStyle"];
+        if(primary){
+            b.Style=(Style)Current.Resources["AccentButtonStyle"];
+            if(Current is App app && !string.IsNullOrEmpty(app.cfg?.Accent)){
+                var color=AccentColor(app.cfg.Accent);
+                b.Background=new SolidColorBrush(color);
+                b.Foreground=new SolidColorBrush(color.R*299+color.G*587+color.B*114>145000?Microsoft.UI.Colors.Black:Microsoft.UI.Colors.White);
+            }
+        }
         b.Click+=(_,_)=>click();return b;
     }
     static Grid Row(UIElement left,params UIElement[] rest)
@@ -203,10 +216,10 @@ public sealed partial class App : Application
         }
         for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)HideIdleBars(VisualTreeHelper.GetChild(root,i));
     }
-    static Window Frame(string title,int width,int height,UIElement body)
+    Window Frame(string title,int width,int height,UIElement body)
     {
         var w=new Window{Title=title,ExtendsContentIntoTitleBar=true};
-        var layout=new Grid();
+        var layout=new Grid{IsTabStop=true,Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent)};
         layout.RowDefinitions.Add(new(){Height=GridLength.Auto});layout.RowDefinitions.Add(new());
 
         var logo=new Image{Width=20,Height=20,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Logo.png")))};
@@ -218,9 +231,16 @@ public sealed partial class App : Application
         titleBar.ButtonBackgroundColor=Microsoft.UI.Colors.Transparent;
         titleBar.ButtonInactiveBackgroundColor=Microsoft.UI.Colors.Transparent;
         void Theme()=>titleBar.ButtonForegroundColor=layout.ActualTheme==ElementTheme.Dark?Microsoft.UI.Colors.White:Microsoft.UI.Colors.Black;
-        layout.ActualThemeChanged+=(_,_)=>Theme();Theme();
+        layout.ActualThemeChanged+=(_,_)=>{Theme();if(layout.Tag is Surface surface)layout.DispatcherQueue.TryEnqueue(()=>Recolor(layout,surface.Solid));};Theme();
         w.AppWindow.Resize(new SizeInt32(width,height));
-        if(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())w.SystemBackdrop=new MicaBackdrop();
+        if(cfg!=null)PaintWindow(w);
+        layout.AddHandler(UIElement.PointerPressedEvent,new Microsoft.UI.Xaml.Input.PointerEventHandler((_,e)=>{
+            if(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(layout.XamlRoot) is not TextBox editor)return;
+            for(var node=e.OriginalSource as DependencyObject;node!=null;node=VisualTreeHelper.GetParent(node))
+                if(node==editor)return;
+            editor.Select(0,0);
+            layout.Focus(FocusState.Programmatic);
+        }),true);
         return w;
     }
     void ShowError()
@@ -234,7 +254,7 @@ public sealed partial class App : Application
         {
             nav=new NavigationView{IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed,IsSettingsVisible=false,PaneDisplayMode=NavigationViewPaneDisplayMode.Auto,OpenPaneLength=182,ExpandedModeThresholdWidth=820,Content=Scroll(page)};
             page.Margin=new Thickness(28,20,28,32);
-            string[] labels=["文件转换","任务中心","转换预设","设置","关于与帮助"];
+            string[] labels=[L("文件转换","Convert files"),L("任务中心","Tasks"),L("转换预设","Presets"),L("设置","Settings"),L("关于与帮助","About and help")];
             Symbol[] icons=[Symbol.Home,Symbol.List,Symbol.Library,Symbol.Setting,Symbol.Help];
             for(int i=0;i<3;i++)nav.MenuItems.Add(new NavigationViewItem{Content=labels[i],Icon=new SymbolIcon(icons[i]),Tag=i});
             var about=new NavigationViewItem{Content=labels[4],Icon=new SymbolIcon(icons[4]),Tag=4};
@@ -295,31 +315,31 @@ public sealed partial class App : Application
     void HomePage()
     {
         var groups=GroupFiles(cfg,inputs);
-        var add=Button("＋  选择文件",async ()=>{inputs.AddRange(await Pick());OpenMain(0);},true);
+        var add=Button(L("＋  选择文件","＋  Add files"),async ()=>{inputs.AddRange(await Pick());OpenMain(0);},true);
         if(groups.Count==0)
         {
             var drop=Column(12);
             drop.HorizontalAlignment=HorizontalAlignment.Center;
             drop.Children.Add(Glyph("\uE8E5",38));
-            var prompt=Text("将文件拖放到这里",21);prompt.HorizontalAlignment=HorizontalAlignment.Center;drop.Children.Add(prompt);
-            var hint=Text("图片、音视频和文档将按可用预设自动分组",13);hint.Opacity=.7;drop.Children.Add(hint);
+            var prompt=Text(L("将文件拖放到这里","Drop files here"),21);prompt.HorizontalAlignment=HorizontalAlignment.Center;drop.Children.Add(prompt);
+            var hint=Text(L("图片、音视频和文档将按可用预设自动分组","Images, media and documents are grouped by compatible presets."),13);hint.Opacity=.7;drop.Children.Add(hint);
             add.HorizontalAlignment=HorizontalAlignment.Center;drop.Children.Add(add);
             var area=Card(drop);area.Padding=new Thickness(18,28,18,28);
             page.Children.Add(area);Shortcuts();return;
         }
-        page.Children[0]=Row(Text("文件转换",28),add);
+        page.Children[0]=Row(Text(L("文件转换","Convert files"),28),add);
         var jobs=new List<Func<Batch>>();
         foreach(var g in groups)
         {
-            var title=g.Choices.Count==0?"无兼容预设":g.Category switch{"Audio"=>"音频","Video"=>"视频","Image"=>"图片","Animated Image"=>"动图","Document"=>"文档",_=>"其他"};
+            var title=g.Choices.Count==0?L("无兼容预设","No compatible preset"):g.Category switch{"Audio"=>L("音频","Audio"),"Video"=>L("视频","Video"),"Image"=>L("图片","Images"),"Animated Image"=>L("动图","Animation"),"Document"=>L("文档","Documents"),_=>L("其他","Other")};
             var items=Column(10);
             var names=g.Choices.Select(p=>p.FullName).ToArray();
-            var common=new ComboBox{ItemsSource=names.Prepend("自定义").ToArray(),Width=145,IsEnabled=names.Length>0};
-            AutomationProperties.SetName(common,"本组目标格式");
+            var common=new ComboBox{ItemsSource=names.Prepend(L("自定义","Custom")).ToArray(),Width=145,IsEnabled=names.Length>0};
+            AutomationProperties.SetName(common,L("本组目标格式","Group output format"));
             var editors=new List<ComboBox>();
             var values=new Dictionary<string,ConversionPreset>();
             bool syncing=false;
-            var edit=Button("参数",()=>{
+            var edit=Button(L("参数","Options"),()=>{
                 var distinct=values.Values.DistinctBy(p=>p.FullName).ToArray();
                 void Change(ConversionPreset p)=>Configure(p,true,v=>{
                     foreach(var f in g.Files.Where(f=>values[f].FullName==p.FullName))sessionOptions[f]=values[f]=v;
@@ -335,11 +355,11 @@ public sealed partial class App : Application
                 }
             });
             edit.IsEnabled=names.Length>0;
-            var header=Row(Text(title+"  ·  "+g.Files.Count,17),common,edit,Button("移除全部",()=>{RemoveInputs(g.Files);Render(0);}));
+            var header=Row(Text(title+"  ·  "+g.Files.Count,17),common,edit,Button(L("移除全部","Remove all"),()=>{RemoveInputs(g.Files);Render(0);}));
             foreach(var file in g.Files)
             {
                 var label=Text(Path.GetFileName(file));ToolTipService.SetToolTip(label,file);
-                var remove=Button("移除",()=>{RemoveInputs([file]);Render(0);});
+                var remove=Button(L("移除","Remove"),()=>{RemoveInputs([file]);Render(0);});
                 remove.Width=80;remove.Margin=new Thickness(0,0,44,0);
                 if(names.Length==0){items.Children.Add(Row(label,remove));continue;}
                 var choices=cfg.ConversionPresets.Where(p=>p.InputTypes.Contains(Extension(file))).ToArray();
@@ -347,14 +367,14 @@ public sealed partial class App : Application
                 preferred[file]=preset.FullName;
                 values[file]=sessionOptions.TryGetValue(file,out var saved)&&saved.FullName==preset.FullName?saved:preset;
                 var select=new ComboBox{ItemsSource=choices.Select(p=>p.FullName).ToArray(),SelectedItem=preset.FullName,Width=145};
-                AutomationProperties.SetName(select,label.Text+" 目标格式");
+                AutomationProperties.SetName(select,label.Text+L(" 目标格式"," output format"));
                 editors.Add(select);
                 select.SelectionChanged+=(_,_)=>{
                     if(syncing||select.SelectedItem is not string name||name==preferred[file])return;
                     preferred[file]=name;values[file]=choices.First(p=>p.FullName==name);sessionOptions.Remove(file);
                     custom.UnionWith(g.Files);common.SelectedIndex=0;
                 };
-                var options=Button("参数",()=>Configure(values[file],false,v=>sessionOptions[file]=values[file]=v));
+                var options=Button(L("参数","Options"),()=>Configure(values[file],false,v=>sessionOptions[file]=values[file]=v));
                 items.Children.Add(Row(label,select,options,remove));
             }
             if(names.Length>0){
@@ -370,18 +390,18 @@ public sealed partial class App : Application
                         foreach(var box in editors)box.SelectedItem=p.FullName;
                     }finally{syncing=false;}
                 };
-                jobs.Add(()=>new Batch(common.SelectedIndex==0?title+" · 自定义":(string)common.SelectedItem,g.Files.Select(f=>new Work(values[f],f)).ToArray()));
+                jobs.Add(()=>new Batch(common.SelectedIndex==0?title+L(" · 自定义"," · Custom"):(string)common.SelectedItem,g.Files.Select(f=>new Work(values[f],f)).ToArray()));
             }
             var section=new Expander{Header=header,Content=items,CornerRadius=new CornerRadius(10),IsExpanded=!g.Files.Any(collapsed.Contains),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
             section.Collapsed+=(_,_)=>collapsed.UnionWith(g.Files.Where(inputs.Contains));
             section.Expanding+=(_,_)=>collapsed.ExceptWith(g.Files);
             page.Children.Add(section);
         }
-        var start=Button("开始转换",()=>{
+        var start=Button(L("开始转换","Convert"),()=>{
             foreach(var make in jobs){var b=make();Submit(b);RemoveInputs(b.Items.Select(w=>w.Input));}
             Render(0);
         },true);
         start.IsEnabled=jobs.Count>0;
-        page.Children.Add(Row(Text("已选择 "+groups.Sum(g=>g.Files.Count)+" 个文件"),Button("清空",()=>{RemoveInputs(inputs);Render(0);}),start));
+        page.Children.Add(Row(Text(L("已选择 ","Selected ")+groups.Sum(g=>g.Files.Count)+L(" 个文件"," files")),Button(L("清空","Clear"),()=>{RemoveInputs(inputs);Render(0);}),start));
     }
 }

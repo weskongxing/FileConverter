@@ -7,4 +7,4 @@ if not exist bin mkdir bin
 cl /nologo /EHsc /std:c++20 /DUNICODE /D_UNICODE Shell.cpp /Fo:bin\Shell.obj /Fe:bin\ShellTest.exe /link shell32.lib ole32.lib uuid.lib user32.lib
 if errorlevel 1 exit /b 1
 cd ..
-tests\bin\ShellTest.exe "%CD%\Installer\bin\full\FileConverterShell.dll" "%CD%\Installer\Identity\Logo.png"
+tests\bin\ShellTest.exe "%CD%\Installer\bin\app\FileConverterShell.dll" "%CD%\Installer\Identity\Logo.png"

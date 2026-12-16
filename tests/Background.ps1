@@ -1,4 +1,4 @@
-﻿param([string]$Exe=(Resolve-Path Installer/bin/full/FileConverter.exe).Path)
+﻿param([string]$Exe=(Resolve-Path Installer/bin/app/FileConverter.exe).Path)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes

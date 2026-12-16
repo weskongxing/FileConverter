@@ -1,5 +1,13 @@
 # Change Log
 
+## 0.1.0 · 2026-12-16
+
+- Start the independent WinUI 3 x64 release series.
+- Add Chinese and English UI, light and dark modes, backdrop choices and an accent color picker.
+- Commit numeric preferences on focus loss and align preset ordering actions to the right.
+
+# Upstream history · Tichau/FileConverter
+
 ## Version 2.2
 
 - New: AMD AMF hardware acceleration option for MP4/MKV H.264 conversions (thanks to bharatvansh).

@@ -16,7 +16,7 @@ public sealed partial class App
     static ComboBox Choose(string title,IEnumerable<string> options,string current)
         =>new(){Header=title,ItemsSource=options.ToArray(),SelectedItem=current,HorizontalAlignment=HorizontalAlignment.Stretch};
     static TextBox Field(string title,string value)=>new(){Header=title,Text=value??""};
-    static ToggleSwitch Toggle(string title,bool value)=>new(){Header=title,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Right,IsOn=value};
+    static ToggleSwitch Toggle(string title,bool value)=>new(){Header=title,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Right,OnContent=L("开","On"),OffContent=L("关","Off"),IsOn=value};
     void Try(Action action)
     {
         try{action();}
@@ -25,13 +25,13 @@ public sealed partial class App
     void Preferences()
     {
         var body=Column(16);
-        var count=new NumberBox{Header="同时转换的文件数（0 为自动）",Minimum=0,Maximum=128,Value=cfg.MaximumNumberOfSimultaneousConversions,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
-        var delay=new NumberBox{Header="完成后等待秒数",Minimum=0,Maximum=10,Value=cfg.DurationBetweenEndOfConversionsAndApplicationExit,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Inline};
-        var auto=Toggle("全部成功后自动关闭进度窗口",cfg.ExitApplicationWhenConversionsFinished);
-        var copy=Toggle("完成后复制输出文件到剪贴板",cfg.CopyFilesInClipboardAfterConversion);
-        var bg=Toggle("关闭进度窗口时直接转入后台",cfg.CloseMode=="Background");
-        var icons=Toggle("右键菜单显示预设图标",cfg.DisplayPresetIcons);
-        var hw=Choose("硬件加速",Enum.GetNames<Helpers.HardwareAccelerationMode>(),cfg.HardwareAccelerationMode.ToString());
+        var count=new NumberBox{Header=L("同时转换的文件数（0 为自动）","Concurrent conversions"),Minimum=0,Maximum=128,Value=cfg.MaximumNumberOfSimultaneousConversions,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Hidden};
+        var delay=new NumberBox{Header=L("完成后等待秒数","Delay in seconds"),Minimum=0,Maximum=10,Value=cfg.DurationBetweenEndOfConversionsAndApplicationExit,SpinButtonPlacementMode=NumberBoxSpinButtonPlacementMode.Hidden};
+        var auto=Toggle(L("全部成功后自动关闭进度窗口","Close on success"),cfg.ExitApplicationWhenConversionsFinished);
+        var copy=Toggle(L("完成后复制输出文件到剪贴板","Copy results"),cfg.CopyFilesInClipboardAfterConversion);
+        var bg=Toggle(L("关闭进度窗口时直接转入后台","Continue in background"),cfg.CloseMode=="Background");
+        var icons=Toggle(L("右键菜单显示预设图标","Preset icons"),cfg.DisplayPresetIcons);
+        var hw=Choose(L("硬件加速","Hardware acceleration"),Enum.GetNames<Helpers.HardwareAccelerationMode>(),cfg.HardwareAccelerationMode.ToString());
         void Option(string glyph,string title,string hint,FrameworkElement control){
             if(control is ToggleSwitch t)t.Header=null;
             if(control is NumberBox n){n.Header=null;n.Width=132;}
@@ -40,17 +40,18 @@ public sealed partial class App
             body.Children.Add(Card(Row(WithIcon(glyph,Caption(title,hint)),control)));
         }
         body.Spacing=6;
-        body.Children.Add(Text("转换",18));
-        Option("\uE950","并发任务上限","设为 0 时自动分配，调整后正在运行的任务会继续完成",count);
-        Option("\uE7F4","硬件加速","H.264 编码使用的图形处理器",hw);
-        Option("\uE8C8","复制转换结果","完成后将文件复制到剪贴板",copy);
-        body.Children.Add(Text("窗口与系统",18));
-        Option("\uE81C","成功后自动关闭","仅在全部转换成功时关闭进度窗口",auto);
-        Option("\uE823","延迟关闭","转换完成后等待的秒数",delay);
-        Option("\uE73F","后台运行","关闭进度窗口时直接转入后台",bg);
-        Option("\uE700","预设图标","在现代右键菜单中显示图标",icons);
+        AppearanceOptions(body,Option);
+        body.Children.Add(Text(L("转换","Conversion"),18));
+        Option("\uE950",L("并发任务上限","Concurrent conversions"),L("设为 0 时自动分配，调整后正在运行的任务会继续完成","0 for automatic. Running tasks will finish."),count);
+        Option("\uE7F4",L("硬件加速","Hardware acceleration"),L("H.264 编码使用的图形处理器","Graphics processor for H.264 encoding"),hw);
+        Option("\uE8C8",L("复制转换结果","Copy results"),L("完成后将文件复制到剪贴板","Copy output files to the clipboard"),copy);
+        body.Children.Add(Text(L("窗口与系统","Window and system"),18));
+        Option("\uE81C",L("成功后自动关闭","Close on success"),L("仅在全部转换成功时关闭进度窗口","Close progress when all files succeed"),auto);
+        Option("\uE823",L("延迟关闭","Close delay"),L("转换完成后等待的秒数","Seconds to wait after conversion"),delay);
+        Option("\uE73F",L("后台运行","Background mode"),L("关闭进度窗口时直接转入后台","Continue in background"),bg);
+        Option("\uE700",L("预设图标","Preset icons"),L("在现代右键菜单中显示图标","Show icons in the modern context menu"),icons);
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
-            body.Children.Add(Card(Row(Caption("资源管理器右键菜单","部分 Windows 版本会将扩展收起到“应用扩展”中。"),Button("系统设置",()=>Try(()=>Process.Start(new ProcessStartInfo("ms-settings:personalization-contextmenu"){UseShellExecute=true}))))));
+            body.Children.Add(Card(Row(Caption(L("资源管理器右键菜单","File Explorer context menu"),L("部分 Windows 版本会将扩展收起到“应用扩展”中。","Windows may group commands under App extensions.")),Button(L("系统设置","System settings"),()=>Try(()=>Process.Start(new ProcessStartInfo("ms-settings:personalization-contextmenu"){UseShellExecute=true}))))));
         void Changed()=>Try(()=>{
             if(!double.IsFinite(count.Value)||!double.IsFinite(delay.Value)||hw.SelectedItem==null)return;
             cfg.MaximumNumberOfSimultaneousConversions=checked((int)count.Value);
@@ -63,7 +64,12 @@ public sealed partial class App
             Apply(cfg);
         });
         foreach(var toggle in new[]{auto,copy,bg,icons})toggle.Toggled+=(_,_)=>Changed();
-        count.ValueChanged+=(_,_)=>Changed();
+        count.ValueChanged+=(_,_)=>{
+            if(double.IsFinite(count.Value)&&count.Value!=Math.Truncate(count.Value))count.Value=Math.Truncate(count.Value);
+            Changed();
+        };
+        count.LostFocus+=(_,_)=>{if(!double.IsFinite(count.Value))count.Value=cfg.MaximumNumberOfSimultaneousConversions;};
+        delay.LostFocus+=(_,_)=>{if(!double.IsFinite(delay.Value))delay.Value=cfg.DurationBetweenEndOfConversionsAndApplicationExit;};
         delay.ValueChanged+=(_,_)=>Changed();
         hw.SelectionChanged+=(_,_)=>Changed();
         page.Children.Add(body);
@@ -87,25 +93,26 @@ public sealed partial class App
         void Edit(ConversionPreset p,bool create)
         {
             detail.Children.Clear();
-            var name=Field("预设名称（用 / 分组）",p.FullName);
-            var types=Field("输入扩展名",string.Join(", ",p.InputTypes));
-            var template=Field("文件名模板",p.OutputFileNameTemplate);
-            var action=Choose("转换成功后处理原文件",Enum.GetNames<InputPostConversionAction>(),p.InputPostConversionAction.ToString());
-            var format=Choose("输出格式",Enum.GetNames<OutputType>().Skip(1),p.OutputType.ToString());
+            var name=Field(L("预设名称（用 / 分组）","Preset name (use / for groups)"),p.FullName);
+            var types=Field(L("输入扩展名","Input extensions"),string.Join(", ",p.InputTypes));
+            var template=Field(L("文件名模板","File name template"),p.OutputFileNameTemplate);
+            var action=Choose(L("转换成功后处理原文件","After successful conversion"),Enum.GetNames<InputPostConversionAction>(),p.InputPostConversionAction.ToString());
+            var format=Choose(L("输出格式","Output format"),Enum.GetNames<OutputType>().Skip(1),p.OutputType.ToString());
             var options=Column(12);
             var readOptions=Editors(p,options);
             format.SelectionChanged+=(_,_)=>readOptions=Editors(new ConversionPreset("new",Enum.Parse<OutputType>((string)format.SelectedItem),"png"),options);
             foreach(var el in new UIElement[]{name,format,types,template,action,options})detail.Children.Add(el);
             var bar=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
-            detail.Children.Insert(0,bar);
-            bar.Children.Add(Button("保存预设",()=>Try(()=>{
+            var order=new StackPanel{Orientation=Orientation.Horizontal,Spacing=6};
+            detail.Children.Insert(0,Row(bar,order));
+            bar.Children.Add(Button(L("保存预设","Save preset"),()=>Try(()=>{
                 string full=name.Text.Trim();
-                if(string.IsNullOrWhiteSpace(full)||full.IndexOfAny(['\t','\n','\r','"'])>=0||cfg.ConversionPresets.Any(x=>x!=p&&x.FullName==full))throw new Exception("预设名无效或重复");
+                if(string.IsNullOrWhiteSpace(full)||full.IndexOfAny(['\t','\n','\r','"'])>=0||cfg.ConversionPresets.Any(x=>x!=p&&x.FullName==full))throw new Exception(L("预设名无效或重复","Invalid or duplicate preset name"));
                 var item=new ConversionPreset(full,Enum.Parse<OutputType>((string)format.SelectedItem),types.Text.ToLowerInvariant().Split([',',' '],StringSplitOptions.RemoveEmptyEntries))
                     {FullName=full,OutputFileNameTemplate=template.Text,InputPostConversionAction=Enum.Parse<InputPostConversionAction>((string)action.SelectedItem)};
                 foreach(var pair in readOptions().Settings)item.SetSettingsValue(pair.Key,pair.Value);
                 item.OnDeserializationComplete();
-                if(item.InputTypes.Count==0)throw new Exception("需要兼容的输入类型");
+                if(item.InputTypes.Count==0)throw new Exception(L("需要兼容的输入类型","Add a compatible input type"));
                 if(create)cfg.ConversionPresets.Add(item);else cfg.ConversionPresets[cfg.ConversionPresets.IndexOf(p)]=item;
                 Apply(cfg);list.SelectedItem=item;
             }),true));
@@ -115,18 +122,18 @@ public sealed partial class App
                 if(pos+delta<0||pos+delta>=cfg.ConversionPresets.Count)return;
                 cfg.ConversionPresets.Move(pos,pos+delta);Apply(cfg);list.SelectedItem=p;
             }
-            bar.Children.Add(Button("复制",()=>Edit(new ConversionPreset(p.ShortName+" 副本",p),true)));
-            bar.Children.Add(Button("上移",()=>Move(-1)));
-            bar.Children.Add(Button("下移",()=>Move(1)));
-            bar.Children.Add(Button("删除预设",async ()=>{
-                var dlg=new ContentDialog{XamlRoot=page.XamlRoot,Title="删除 "+p.FullName+"？",PrimaryButtonText="删除",CloseButtonText="返回"};
+            bar.Children.Add(Button(L("复制","Copy"),()=>Edit(new ConversionPreset(p.ShortName+L(" 副本"," copy"),p),true)));
+            order.Children.Add(Button(L("上移","Up"),()=>Move(-1)));
+            order.Children.Add(Button(L("下移","Down"),()=>Move(1)));
+            bar.Children.Add(Button(L("删除预设","Delete preset"),async ()=>{
+                var dlg=new ContentDialog{XamlRoot=page.XamlRoot,Title=L("删除 ","Delete ")+p.FullName+"？",PrimaryButtonText=L("删除","Delete"),CloseButtonText=L("返回","Back")};
                 if(await dlg.ShowAsync()==ContentDialogResult.Primary)Try(()=>{cfg.ConversionPresets.Remove(p);Apply(cfg);Render(2);});
             }));
         }
         list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is ConversionPreset p)Edit(p,false);};
-        page.Children.Add(Row(Button("新建预设",()=>Edit(new ConversionPreset("新预设",OutputType.Png,"jpg"){OutputFileNameTemplate="(p)(f)"},true),true),
-            Button("导入 XML",async ()=>{var paths=await Pick(true);Try(()=>{foreach(var f in paths)cfg.Merge(service.Read(f));Apply(cfg);Render(2);});}),
-            Button("导出设置",async ()=>{
+        page.Children.Add(Row(Button(L("新建预设","New preset"),()=>Edit(new ConversionPreset(L("新预设","New preset"),OutputType.Png,"jpg"){OutputFileNameTemplate="(p)(f)"},true),true),
+            Button(L("导入 XML","Import XML"),async ()=>{var paths=await Pick(true);Try(()=>{foreach(var f in paths)cfg.Merge(service.Read(f));Apply(cfg);Render(2);});}),
+            Button(L("导出设置","Export settings"),async ()=>{
                 var p=new FileSavePicker{SuggestedFileName="FileConverter"};InitializeWithWindow.Initialize(p,WindowNative.GetWindowHandle(main));
                 p.FileTypeChoices.Add("XML",new List<string>{".xml"});
                 var file=await p.PickSaveFileAsync();if(file!=null)Try(()=>Save(cfg,file.Path));
@@ -138,16 +145,16 @@ public sealed partial class App
         if(page.XamlRoot==null||aboutOpen)return;
         aboutOpen=true;
         var body=Column(12);
-        body.Children.Add(Text("File Converter",24));
-        body.Children.Add(Text("选择或拖入文件后，按分组选择预设。右键转换会直接加入统一进度窗口。"));
-        body.Children.Add(Text("基于 Tichau / FileConverter · GPL v3"));
+        body.Children.Add(Text("File Converter  "+typeof(App).Assembly.GetName().Version.ToString(3),24));
+        body.Children.Add(Text(L("选择或拖入文件后，按分组选择预设。右键转换会直接加入统一进度窗口。","Drop files or browse, then pick a preset for each group. Explorer conversions share one progress window.")));
+        body.Children.Add(Text(L("基于 Tichau / FileConverter · GPL v3","Based on Tichau / FileConverter · GPL v3")));
         void Link(string title,string url)=>body.Children.Add(Button(title,()=>Try(()=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true}))));
-        Link("使用帮助","https://github.com/Tichau/FileConverter/wiki");
-        Link("查看版本更新","https://github.com/weskongxing/FileConverter/releases");
-        Link("打开配置目录",Home);
+        Link(L("使用帮助","Help"),"https://github.com/Tichau/FileConverter/wiki");
+        Link(L("查看版本更新","Check for updates"),"https://github.com/weskongxing/FileConverter/releases");
+        Link(L("打开配置目录","Open settings folder"),Home);
         string messages;lock(log)messages=string.Join(Environment.NewLine,log.TakeLast(100));
-        body.Children.Add(new TextBox{Header="转换诊断",Text=messages,IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MaxHeight=180});
-        try{await new ContentDialog{XamlRoot=page.XamlRoot,Title="关于与帮助",Content=Scroll(body),CloseButtonText="关闭"}.ShowAsync();}
+        body.Children.Add(new TextBox{Header=L("转换诊断","Conversion log"),Text=messages,IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MaxHeight=180});
+        try{await new ContentDialog{XamlRoot=page.XamlRoot,Title=L("关于与帮助","About and help"),Content=Scroll(body),CloseButtonText=L("关闭","Close")}.ShowAsync();}
         finally{aboutOpen=false;}
     }
 }

@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
- <Package Name="File Converter" Manufacturer="weskongxing" Version="2.2.1" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
+ <Package Name="File Converter" Manufacturer="weskongxing" Version="0.1.0" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
   <MajorUpgrade DowngradeErrorMessage="A newer version of File Converter is installed."/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="medium"/>
   <StandardDirectory Id="LocalAppDataFolder">
@@ -9,12 +9,12 @@
   </StandardDirectory>
   <StandardDirectory Id="ProgramMenuFolder"/>
   <Feature Id="Complete" Title="File Converter">
-   <Files Include="bin\full\**" Directory="INSTALLFOLDER">
-    <Exclude Files="bin\full\FileConverter.exe"/>
-    <Exclude Files="bin\full\**.pdb"/>
+   <Files Include="bin\app\**" Directory="INSTALLFOLDER">
+    <Exclude Files="bin\app\FileConverter.exe"/>
+    <Exclude Files="bin\app\**.pdb"/>
    </Files>
    <Component Directory="INSTALLFOLDER" Id="Main" Guid="E296FB40-B62B-491D-86CC-239D64CD50BB">
-    <File Id="Exe" Source="bin\full\FileConverter.exe">
+    <File Id="Exe" Source="bin\app\FileConverter.exe">
      <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="File Converter (WinUI 3)" WorkingDirectory="INSTALLFOLDER" Advertise="no"/>
     </File>
     <RegistryValue Root="HKCU" Key="Software\weskongxing\FileConverter" Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>

@@ -4,7 +4,7 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $name='weskongxing.FileConverter'
 if(Get-AppxPackage -Name $name){throw 'Existing package, use a clean test account.'}
-$root=(Resolve-Path 'Installer/bin/full').Path
+$root=(Resolve-Path 'Installer/bin/app').Path
 $manifest=(Resolve-Path 'Installer/Identity/AppxManifest.xml').Path
 $probe=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ('fc-menu-'+[guid]::NewGuid()))).FullName
 Copy-Item $Sample ("$probe/FC-menu-probe-5271"+[IO.Path]::GetExtension($Sample))
