@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.1.3 · 2026-12-16
+
+- Replace the separate preset chooser with cascading menus of up to ten rows.
+
 ## 0.1.2 · 2026-12-16
 
 - Limit Explorer menus to ten rows with native classic scrolling and a scrollable preset chooser on Windows 11.
