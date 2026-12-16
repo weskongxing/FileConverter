@@ -43,6 +43,8 @@ try{
     }
     foreach($i in 1..11){
         Set-CompactToggle
+        $compact=[IO.File]::ReadAllText("$env:FC_TEST_HOME/menu.tsv",[Text.Encoding]::Unicode).StartsWith("`tcompact-")
+        if($compact -ne ($i%2 -eq 1)){throw "Menu did not update on toggle $i"}
         Start-Sleep -Milliseconds 120
         if($proc.HasExited){throw "Exited on compact toggle $i"}
     }

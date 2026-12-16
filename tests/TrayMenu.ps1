@@ -3,7 +3,9 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing
-Add-Type 'using System;using System.Runtime.InteropServices;public class TrayClick {
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition 'using System;using System.Runtime.InteropServices;public class TrayClick {
+[DllImport("user32.dll")]public static extern int GetWindowLongW(IntPtr hwnd,int n);
+[DllImport("user32.dll")]public static extern bool GetClientRect(IntPtr hwnd,out System.Drawing.Rectangle r);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,int msg,int w,int l);
 [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,int flags);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -37,6 +39,11 @@ foreach($theme in 'Light','Dark'){
             throw 'No tray menu'
         }
         $r=$menu.Current.BoundingRectangle
+        $hwnd=[IntPtr]$menu.Current.NativeWindowHandle
+        $rect=New-Object Drawing.Rectangle
+        $null=[TrayClick]::GetClientRect($hwnd,[ref]$rect)
+        "Style {0:X} ex {1:X} frame {2} client {3}" -f [TrayClick]::GetWindowLongW($hwnd,-16),[TrayClick]::GetWindowLongW($hwnd,-20),$r,$rect
+        if($r.Width -ne $rect.Width -or $r.Height -ne $rect.Height){throw "Unexpected tray border"}
         $bmp=[Drawing.Bitmap]::new([int]$r.Width,[int]$r.Height)
         $g=[Drawing.Graphics]::FromImage($bmp)
         $dc=$g.GetHdc()

@@ -40,12 +40,18 @@ sealed class Tray: IDisposable
     void ShowMenu(Window owner,bool busy,Action open,Action history,Action cancel,Action exit)
     {
         if(popup==null){
-            popup=new Window{ExtendsContentIntoTitleBar=true};
+            popup=new Window();
             var app=popup.AppWindow;
             app.IsShownInSwitchers=false;
             var presenter=(OverlappedPresenter)app.Presenter;
             presenter.SetBorderAndTitleBar(false,false);
             presenter.IsResizable=false;
+            presenter.IsMaximizable=false;
+            presenter.IsMinimizable=false;
+            if(Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported()){
+                try{popup.SystemBackdrop=new MicaBackdrop();}
+                catch(COMException){ /* Fall back to the theme surface. */ }
+            }
             presenter.IsAlwaysOnTop=true;
             popup.Activated+=(_,e)=>{
                 if(e.WindowActivationState==WindowActivationState.Deactivated)popup?.AppWindow.Hide();
@@ -55,9 +61,10 @@ sealed class Tray: IDisposable
         var menu=new StackPanel{Spacing=2,Padding=new Thickness(5),
             RequestedTheme=((FrameworkElement)owner.Content).ActualTheme};
         bool dark=menu.RequestedTheme==ElementTheme.Dark;
-        menu.Background=new SolidColorBrush(dark?Windows.UI.Color.FromArgb(255,36,36,39):Windows.UI.Color.FromArgb(255,250,250,252));
+        byte tint=popup.SystemBackdrop==null?(byte)255:(byte)72;
+        menu.Background=new SolidColorBrush(dark?Windows.UI.Color.FromArgb(tint,36,36,39):Windows.UI.Color.FromArgb(tint,250,250,252));
         void Item(string text,Action action){
-            var button=new Button{Content=text,FontSize=13,Height=30,CornerRadius=new CornerRadius(5),
+            var button=new Button{Content=text,UseSystemFocusVisuals=false,FontSize=13,Height=30,CornerRadius=new CornerRadius(5),
                 HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Left,
                 Padding=new Thickness(11,0,11,0),Style=(Style)Application.Current.Resources["SubtleButtonStyle"]};
             button.Click+=(_,_)=>{popup.AppWindow.Hide();action();};
@@ -76,15 +83,25 @@ sealed class Tray: IDisposable
         var win=popup.AppWindow;
         win.Move(new PointInt32(area.X,area.Y));
         var handle=WindowNative.GetWindowHandle(popup);
+        // OverlappedPresenter may restore WS_DLGFRAME when resizing is disabled.
+        SetWindowLongW(handle,-16,(GetWindowLongW(handle,-16)&~0x00CC0000)|unchecked((int)0x80000000));
+        SetWindowLongW(handle,-20,GetWindowLongW(handle,-20)&~0x20301);
+        SetWindowPos(handle,0,0,0,0,0,0x37); // FRAMECHANGED, keep position, size, activation and Z-order
         double scale=GetDpiForWindow(handle)/96d;
         int width=(int)Math.Ceiling(148*scale),height=(int)Math.Ceiling((busy?153:121)*scale);
         win.MoveAndResize(new RectInt32(Math.Clamp(pt.X-width/2,area.X,area.X+area.Width-width),
             Math.Clamp(pt.Y-height,area.Y,area.Y+area.Height-height),width,height));
         int round=2;
         DwmSetWindowAttribute(handle,33,ref round,4);
+        int noBorder=-2,mode=dark?1:0;
+        DwmSetWindowAttribute(handle,20,ref mode,4);
+        DwmSetWindowAttribute(handle,34,ref noBorder,4);
         popup.Activate();
         SetForegroundWindow(handle);
     }
+    [DllImport("user32.dll")]static extern int GetWindowLongW(nint hwnd,int index);
+    [DllImport("user32.dll")]static extern int SetWindowLongW(nint hwnd,int index,int value);
+    [DllImport("user32.dll")]static extern bool SetWindowPos(nint hwnd,nint after,int x,int y,int width,int height,uint flags);
     [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(nint h,int key,ref int value,int size);
     [DllImport("user32.dll")]static extern uint GetDpiForWindow(nint h);
     public Tray(Window window,Action open,Action tasks,Action cancel,Func<bool> running,Action exit)

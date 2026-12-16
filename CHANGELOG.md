@@ -1,5 +1,11 @@
 # Change Log
 
+## 1.2.5 · 2026-12-16
+
+- Move cancellation buttons closer to the expander, extend drops across the conversion viewport and show a borderless, theme-aware Mica tray menu.
+- Publish compact Explorer settings independently using atomic snapshots.
+- Allow interactive setup cancellation during extraction and before MSI commit, with rollback for shell registration on fresh installs.
+
 ## 1.2.4 · 2026-12-16
 
 - Keep complete WinRT metadata in both editions, guard preset and settings events, and align cancellation buttons.

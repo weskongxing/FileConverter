@@ -43,6 +43,22 @@ public partial class SettingsService
         if(settings.DisplayPresetIcons) File.Delete(marker);
         else File.WriteAllText(marker,"");
         Helpers.Acceleration=settings.HardwareAccelerationMode;
+        PublishMenu(settings);
+    }
+
+    public static void ApplyCompact(Settings settings)
+    {
+        PublishMenu(settings);
+        try{Save(settings,UserFile);}
+        catch{
+            settings.CompactMenu=!settings.CompactMenu;
+            PublishMenu(settings);
+            throw;
+        }
+    }
+
+    static void PublishMenu(Settings settings)
+    {
         string index=Path.Combine(Home,"menu.tsv");
         var rows=settings.ConversionPresets.Select(p=>p.FullName+"\t"+string.Join(",",p.InputTypes));
         if(settings.CompactMenu){
@@ -50,8 +66,11 @@ public partial class SettingsService
                 System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh");
             rows=rows.Prepend(english?"\tcompact-en":"\tcompact-zh");
         }
-        File.WriteAllLines(index+".tmp",rows,Encoding.Unicode);
-        File.Move(index+".tmp",index,true);
+        var temporary=index+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            File.WriteAllLines(temporary,rows,Encoding.Unicode);
+            File.Move(temporary,index,true);
+        }finally{File.Delete(temporary);}
     }
 
     public static string Extension(string file)=>Path.GetExtension(file).TrimStart('.').ToLowerInvariant();

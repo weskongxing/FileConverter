@@ -1,4 +1,4 @@
-﻿param([switch]$Upgrade120,[switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu,[switch]$Interactive,[switch]$CustomPath,[switch]$Machine)
+﻿param([int]$CancelAt=0,[switch]$Upgrade120,[switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu,[switch]$Interactive,[switch]$CustomPath,[switch]$Machine)
 $ErrorActionPreference='Stop'
 $version=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Version
 $release=$version -replace '\.0$',''
@@ -10,7 +10,7 @@ if($Machine){
 }
 if($CustomPath -and $Machine){throw "Custom installs are per user"}
 if($CustomPath){$root=Join-Path $env:LOCALAPPDATA ("FC test 路径 "+[guid]::NewGuid());$destination=$root}
-if($Machine -or $CustomPath){$Interactive=$true}
+if($Machine -or $CustomPath -or $CancelAt){$Interactive=$true}
 if((Test-Path 'HKLM:\Software\weskongxing\FileConverter') -or (Test-Path 'HKCU:\Software\weskongxing\FileConverter')){throw 'Existing installation key'}
 $config=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverter'
 $menu='HKCU:\Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter'
@@ -25,7 +25,7 @@ if((Test-Path $desktop) -or (Get-AppxPackage -Name $package) -or ((Test-Path $ro
 function Invoke-TestInstaller([string]$mode,[string]$variant){
  $setup=(Resolve-Path "Installer/bin/FileConverter-$release-$variant-Setup-x64.exe").Path
  if($Interactive){
-    & "$PSScriptRoot/SetupWindow.ps1" -Exe $setup -Destination $destination -Machine:$Machine -Remove:($mode -eq 'x')
+    & "$PSScriptRoot/SetupWindow.ps1" -CancelAt $CancelAt -Exe $setup -Destination $destination -Machine:$Machine -Remove:($mode -eq 'x')
     return
  }
  $options='/quiet'
@@ -50,6 +50,13 @@ try{
  if($SwitchEdition){$variants+=@('Lite','Full') | Where-Object {$_ -ne $Edition};$variants+=$Edition}
  foreach($variant in $variants){
   Invoke-TestInstaller 'i' $variant
+  if($CancelAt){
+    if((Test-Path "$root/FileConverter.exe") -or (Test-Path $desktop) -or (Test-Path $shortcut) -or
+        (Test-Path -LiteralPath $menu) -or (Get-AppxPackage -Name $package) -or
+        (Test-Path 'HKCU:\Software\weskongxing\FileConverter')){throw 'Rollback left an installation behind'}
+    'PASS rollback'
+    break
+  }
   $installed=$variant
   if($Upgrade120 -and (Test-Path "$legacy/FileConverter.exe")){throw "Old executable remains"}
   foreach($component in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll'){

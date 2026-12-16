@@ -1,4 +1,4 @@
-﻿param([Parameter(Mandatory)][string]$Exe,[switch]$Remove,[string]$Destination,[switch]$Machine)
+﻿param([int]$CancelAt=0,[Parameter(Mandatory)][string]$Exe,[switch]$Remove,[string]$Destination,[switch]$Machine)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName UIAutomationClient
@@ -43,6 +43,15 @@ try{
         $bar=$all|Where-Object {$_.Current.ClassName -like '*PROGRESS*'}|Select-Object -First 1
         if($bar){
             $value=[ConsoleMonitor]::SendMessage([IntPtr]$bar.Current.NativeWindowHandle,1032,[IntPtr]::Zero,$null).ToInt32()
+            if($value -gt 0 -and $value -lt 98 -and !$Remove -and !$clicked){
+                if($all|Where-Object {$_.Current.Name -in '安装','Install' -and !$_.Current.IsOffscreen}){throw 'Install action still visible'}
+                $cancel=$all|Where-Object {$_.Current.Name -in '取消','Cancel' -and $_.Current.IsEnabled}|Select-Object -First 1
+                if(!$cancel){throw 'Missing Cancel'}
+                if($CancelAt -and $value -ge $CancelAt){
+                    $clicked=[ConsoleMonitor]::PostMessage([IntPtr]$cancel.Current.NativeWindowHandle,245,[IntPtr]::Zero,[IntPtr]::Zero)
+                    "Requested cancellation at $value"
+                }
+            }
             if($value -gt $lastProgress){ if($value -gt 10 -and $value -lt 100){$intermediate=$true};$lastProgress=$value }
         }
     }
@@ -82,5 +91,6 @@ try{
  if(!$Remove -and !$intermediate){throw "No intermediate installation progress"}
  "Progress $lastProgress"
  "Exit=$($p.ExitCode) console shows=$([ConsoleMonitor]::Count)"
- if(!$started -or $p.ExitCode -ne 0 -or [ConsoleMonitor]::Count){throw 'Interactive setup failed'}
+ if($CancelAt -and $clicked -and $p.ExitCode -eq 1602 -and ![ConsoleMonitor]::Count){return}
+ if($CancelAt -or !$started -or $p.ExitCode -ne 0 -or [ConsoleMonitor]::Count){throw 'Interactive setup failed'}
 }finally{$null=[ConsoleMonitor]::UnhookWinEvent($hook)}

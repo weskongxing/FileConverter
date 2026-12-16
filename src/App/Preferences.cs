@@ -89,12 +89,24 @@ public sealed partial class App
             cfg.ExitApplicationWhenConversionsFinished=auto.IsOn;
             cfg.DurationBetweenEndOfConversionsAndApplicationExit=(float)delay.Value;
             cfg.CopyFilesInClipboardAfterConversion=copy.IsOn;
-            cfg.CloseMode=bg.IsOn?"Background":"Ask";cfg.DisplayPresetIcons=icons.IsOn;cfg.CompactMenu=compact.IsOn;
+            cfg.CloseMode=bg.IsOn?"Background":"Ask";cfg.DisplayPresetIcons=icons.IsOn;
             cfg.HardwareAccelerationMode=Enum.Parse<Helpers.HardwareAccelerationMode>((string)hw.SelectedItem);
             if(resize)center.Resize(cfg.MaximumNumberOfSimultaneousConversions);
             Apply(cfg);
         });
-        foreach(var toggle in new[]{auto,copy,bg,icons,compact})toggle.Toggled+=(_,_)=>Changed();
+        // Do not read unrelated editors or rebuild controls during a Thumb transition.
+        compact.Toggled+=(_,_)=>{
+            if(compact.IsOn==cfg.CompactMenu)return;
+            bool previous=cfg.CompactMenu;
+            cfg.CompactMenu=compact.IsOn;
+            try{ApplyCompact(cfg);}
+            catch(Exception ex){
+                cfg.CompactMenu=previous;
+                compact.IsOn=previous;
+                ShowActionError(ex);
+            }
+        };
+        foreach(var toggle in new[]{auto,copy,bg,icons})toggle.Toggled+=(_,_)=>Changed();
         count.ValueChanged+=(_,_)=>{
             if(double.IsFinite(count.Value)&&count.Value!=Math.Truncate(count.Value))count.Value=Math.Truncate(count.Value);
             Changed();

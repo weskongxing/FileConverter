@@ -10,6 +10,8 @@
 #include <vector>
 #include <set>
 #include <map>
+#include <mutex>
+#include <sstream>
 #include <algorithm>
 #include <shellapi.h>
 using namespace Microsoft::WRL;
@@ -53,13 +55,24 @@ static vector<Entry> options(const vector<wstring>& files){
     if(types.empty())return {};
     auto root=home();
     if(root.empty())return {};
-    ifstream f(root/L"menu.tsv",ios::binary|ios::ate);
-    if(!f)f=ifstream(folder()/L"default.tsv",ios::binary|ios::ate);
-    if(!f)return {};
-    auto size=(streamoff)f.tellg();
-    if(size<2||size>4194304||size%2)return {};
-    wstring data(size/2,L' ');f.seekg(0);
-    if(!f.read((char*)data.data(),size))return {};
+    // Keep reading the old snapshot while the app atomically publishes the new one.
+    auto readIndex=[](const fs::path& file){
+        wstring data;
+        HANDLE h=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,
+            nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(h==INVALID_HANDLE_VALUE)return data;
+        LARGE_INTEGER length{};
+        if(GetFileSizeEx(h,&length)&&length.QuadPart>=2&&length.QuadPart<=4194304&&length.QuadPart%2==0){
+            data.resize(length.LowPart/2);
+            DWORD read=0;
+            if(!ReadFile(h,data.data(),length.LowPart,&read,nullptr)||read!=length.LowPart)data.clear();
+        }
+        CloseHandle(h);
+        return data;
+    };
+    auto data=readIndex(root/L"menu.tsv");
+    if(data.empty())data=readIndex(folder()/L"default.tsv");
+    if(data.empty())return {};
     vector<Entry> result;
     wistringstream input(data.substr(data[0]==0xfeff?1:0));wstring line;
     wstring more;
@@ -127,7 +140,7 @@ struct Enumerator final:RuntimeClass<Classic,IEnumExplorerCommand>{
     }
 };
 struct Command final:RuntimeClass<Classic,IExplorerCommand>{
-    bool root=true;Entry entry{L"",true};vector<Entry> menu;
+    bool root=true;Entry entry{L"",true};vector<Entry> menu;mutex menuLock;
     HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*,PWSTR* out)override{
         wstring label=root?L"File Converter":entry.name.empty()?L"配置转换预设…":entry.name;
         for(size_t p=0;(p=label.find(L'/',p))!=wstring::npos;p+=3)label.replace(p,1,L" › ");
@@ -140,7 +153,7 @@ struct Command final:RuntimeClass<Classic,IExplorerCommand>{
     HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*,PWSTR* out)override{*out=nullptr;return E_NOTIMPL;}
     HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID* g)override{*g=root?modern:GUID_NULL;return S_OK;}
     HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* items,BOOL,EXPCMDSTATE* state)override{
-        if(root){menu=options(paths(items));*state=menu.empty()?ECS_HIDDEN:ECS_ENABLED;}
+        if(root){auto next=options(paths(items));lock_guard<mutex> guard(menuLock);menu=move(next);*state=menu.empty()?ECS_HIDDEN:ECS_ENABLED;}
         else *state=entry.enabled?ECS_ENABLED:ECS_DISABLED;
         return S_OK;
     }
@@ -151,6 +164,7 @@ struct Command final:RuntimeClass<Classic,IExplorerCommand>{
     HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out)override{
         *out=nullptr;if(!root)return E_NOTIMPL;
         auto list=Make<Enumerator>();
+        lock_guard<mutex> guard(menuLock);
         for(auto& e:menu){auto c=Make<Command>();c->root=false;c->entry=e;list->commands.push_back(c);}
         return list.CopyTo(out);
     }

@@ -11,6 +11,13 @@ internal static class Worker
         string exe, options;
         switch (args[0])
         {
+            case "CheckCancel":
+                Guid id;
+                if(!Guid.TryParseExact(args[1],"N",out id))return 87;
+                try{
+                    using(var request=System.Threading.EventWaitHandle.OpenExisting(@"Global\FileConverter.Cancel."+id.ToString("N")))
+                        return request.WaitOne(0)?1602:0;
+                }catch(Exception){return 1603;}
             case "AddIdentity":
                 exe = @"WindowsPowerShell\v1.0\powershell.exe";
                 options = @"-NoProfile -NonInteractive -WindowStyle Hidden -Command ""$ErrorActionPreference='Stop'; if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt '22000') { exit 0 }; $root=(Get-Location).Path; try { if (Test-Path -LiteralPath '.\DeveloperIdentity\AppxManifest.xml') { Add-AppxPackage -Register (Join-Path $root 'DeveloperIdentity\AppxManifest.xml') -ExternalLocation $root } else { Add-AppxPackage -Path (Join-Path $root 'Identity.msix') -ExternalLocation $root } } catch { $_ | Out-String | Set-Content -Encoding UTF8 (Join-Path $env:TEMP 'FileConverter-Registration.log'); exit 1 }""";

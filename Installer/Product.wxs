@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
- <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="1.2.4" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUserOrMachine">
+ <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="1.2.5" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUserOrMachine">
   <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of File Converter is installed."/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
   <StandardDirectory Id="ProgramFiles64Folder">
@@ -25,7 +25,14 @@
   </Feature>
   <Property Id="INSTALLFOLDER" Secure="yes"/>
   <Property Id="FC_CLASSIC_ONLY" Secure="yes"/>
+  <Property Id="FC_SWITCH" Secure="yes"/>
+  <Property Id="FC_CANCEL" Secure="yes"/>
   <Binary Id="Worker" SourceFile="bin\Worker-$(var.Edition).exe"/>
+  <CustomAction Id="CheckFiles" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check" ExeCommand="CheckCancel [FC_CANCEL]"/>
+  <CustomAction Id="CheckCompression" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check" ExeCommand="CheckCancel [FC_CANCEL]"/>
+  <CustomAction Id="CheckCommit" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check" ExeCommand="CheckCancel [FC_CANCEL]"/>
+  <CustomAction Id="UndoIdentity" BinaryRef="Worker" Execute="rollback" Impersonate="yes" Return="ignore"
+    ExeCommand="RemoveIdentity &quot;[INSTALLFOLDER].&quot;"/>
   <CustomAction Id="AddIdentity" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="ignore"
     ExeCommand="AddIdentity &quot;[INSTALLFOLDER].&quot;"/>
   <CustomAction Id="RemoveIdentity" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check"
@@ -34,8 +41,12 @@
   <CustomAction Id="CompactBinaries" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="ignore"
     ExeCommand="CompactBinaries &quot;[INSTALLFOLDER].&quot;"/>
   <InstallExecuteSequence>
-   <Custom Action="CompactBinaries" After="InstallFiles" Condition="NOT REMOVE AND NOT Installed"/>
-   <Custom Action="AddIdentity" After="CompactBinaries" Condition="NOT REMOVE AND NOT FC_CLASSIC_ONLY"/>
+   <Custom Action="CheckFiles" After="InstallFiles" Condition="FC_CANCEL AND NOT REMOVE"/>
+   <Custom Action="CompactBinaries" After="CheckFiles" Condition="NOT REMOVE AND NOT Installed"/>
+   <Custom Action="CheckCompression" After="CompactBinaries" Condition="FC_CANCEL AND NOT REMOVE"/>
+   <Custom Action="UndoIdentity" After="CheckCompression" Condition="NOT REMOVE AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT FC_CLASSIC_ONLY AND NOT FC_SWITCH"/>
+   <Custom Action="CheckCommit" Before="InstallFinalize" Condition="FC_CANCEL AND NOT REMOVE"/>
+   <Custom Action="AddIdentity" After="UndoIdentity" Condition="NOT REMOVE AND NOT FC_CLASSIC_ONLY"/>
    <Custom Action="RemoveIdentity" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/>
   </InstallExecuteSequence>
  </Package>

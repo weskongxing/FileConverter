@@ -280,7 +280,10 @@ public sealed partial class App : Application
     {
         if(main==null)
         {
-            nav=new NavigationView{IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed,IsSettingsVisible=false,PaneDisplayMode=NavigationViewPaneDisplayMode.Auto,OpenPaneLength=182,ExpandedModeThresholdWidth=820,Content=Scroll(pages)};
+            var viewport=Scroll(pages);
+            viewport.Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            viewport.AllowDrop=true;
+            nav=new NavigationView{IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed,IsSettingsVisible=false,PaneDisplayMode=NavigationViewPaneDisplayMode.Auto,OpenPaneLength=182,ExpandedModeThresholdWidth=820,Content=viewport};
             pages.Children.Add(pageHost);pages.Children.Add(settingsHost);
             string[] labels=[L("文件转换","Convert files"),L("历史任务","History"),L("转换预设","Presets"),L("设置","Settings"),L("关于","About")];
             Symbol[] icons=[Symbol.Home,Symbol.List,Symbol.Library,Symbol.Setting,Symbol.Help];
@@ -289,13 +292,23 @@ public sealed partial class App : Application
             nav.FooterMenuItems.Add(about);
             nav.FooterMenuItems.Add(new NavigationViewItem{Content=labels[3],Icon=new SymbolIcon(icons[3]),Tag=3});
             NavigationViewItem last=null;
-            pages.AllowDrop=true;
-            pages.DragOver+=(_,e)=>{if(nav.SelectedItem is NavigationViewItem{Tag:0}&&e.DataView.Contains(StandardDataFormats.StorageItems))e.AcceptedOperation=DataPackageOperation.Copy;};
-            pages.Drop+=async (_,e)=>{
+            viewport.AddHandler(UIElement.DragOverEvent,new DragEventHandler((_,e)=>{
+                if(nav.SelectedItem is NavigationViewItem{Tag:0}&&e.DataView.Contains(StandardDataFormats.StorageItems)){
+                    e.AcceptedOperation=DataPackageOperation.Copy;e.Handled=true;
+                }
+            }),true);
+            viewport.AddHandler(UIElement.DropEvent,new DragEventHandler(async (_,e)=>{
                 if(nav.SelectedItem is not NavigationViewItem{Tag:0})return;
-                foreach(var file in await e.DataView.GetStorageItemsAsync())if(file is StorageFile f)inputs.Add(f.Path);
-                OpenMain(0);
-            };
+                if(!e.DataView.Contains(StandardDataFormats.StorageItems))return;
+                e.Handled=true;
+                var pending=e.GetDeferral();
+                try{
+                    foreach(var file in await e.DataView.GetStorageItemsAsync())
+                        if(file is StorageFile f && !string.IsNullOrWhiteSpace(f.Path))inputs.Add(f.Path);
+                    if(nav.SelectedItem is NavigationViewItem{Tag:0})OpenMain(0);
+                }catch(Exception ex){ShowActionError(ex);}
+                finally{pending.Complete();}
+            }),true);
             nav.SelectionChanged+=(_,e)=>{
                 if(e.SelectedItem is not NavigationViewItem item)return;
                 if(item==about){nav.SelectedItem=last;About();return;}

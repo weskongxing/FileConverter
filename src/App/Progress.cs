@@ -110,6 +110,7 @@ public sealed partial class App
             var items=Column(14);
             var title=Text("",16);
             var cancel=Button(L("取消组","Cancel group"),()=>{foreach(var w in b.Items)w.Cancel();});
+            cancel.Margin=new Thickness(0,0,-12,0);
             // Align to the measured header action, independent of the chevron and theme padding.
             items.SizeChanged+=(_,_)=>items.DispatcherQueue.TryEnqueue(AlignActions);
             void AlignActions(){

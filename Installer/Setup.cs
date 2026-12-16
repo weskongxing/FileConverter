@@ -47,7 +47,34 @@ internal static class Setup
             if(status==1605)continue;
             if(status!=0)return status;
             if(new Version(version.ToString())>Assembly.GetExecutingAssembly().GetName().Version)return 1638;
-            return Execute("/x "+code+" /qn /norestart /L*v! \""+log+"\"",!machine);
+            return Execute("/x "+code+" UPGRADINGPRODUCTCODE=1 /qn /norestart /L*v! \""+log+"\"",!machine);
+        }
+    }
+
+    delegate int InstallerMessage(IntPtr context,uint type,IntPtr message);
+    [DllImport("msi.dll")]static extern uint MsiSetInternalUI(uint level,IntPtr owner);
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)]static extern IntPtr MsiSetExternalUI(InstallerMessage handler,uint filter,IntPtr context);
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)]static extern int MsiEnableLog(uint mode,string path,uint attributes);
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)]static extern int MsiInstallProduct(string package,string properties);
+
+    static int InstallLocal(string package,string properties,Wizard window)
+    {
+        uint previous=MsiSetInternalUI(2,IntPtr.Zero);
+        bool sent=false;
+        InstallerMessage handler=delegate {
+            if(!sent && window.Cancelled){sent=true;return 2;}
+            return 1;
+        };
+        try{
+            MsiEnableLog(0x1fff,window.Log,2);
+            MsiSetExternalUI(handler,0x400,IntPtr.Zero);
+            if(window.Cancelled)return 1602;
+            return MsiInstallProduct(package,properties+" REBOOT=ReallySuppress");
+        }finally{
+            MsiSetExternalUI(null,0,IntPtr.Zero);
+            MsiEnableLog(0,null,0);
+            MsiSetInternalUI(previous,IntPtr.Zero);
+            GC.KeepAlive(handler);
         }
     }
 
@@ -57,12 +84,20 @@ internal static class Setup
             Path.Combine(Environment.SystemDirectory,"msiexec.exe"),options){
             UseShellExecute=machine,Verb=machine?"runas":"",CreateNoWindow=true}))
         {
+            MonitorLog(installer.WaitForExit,window,remove);
+            installer.WaitForExit();
+            return installer.ExitCode;
+        }
+    }
+
+    static void MonitorLog(Func<int,bool> wait, Wizard window,bool remove)
+    {
             // Monitor executed operations in the flushed MSI log, including elevated installs.
             if(window!=null){
                 int files=0;
                 StreamReader reader=null;
                 try{
-                    while(!installer.WaitForExit(100)){
+                    while(!wait(100)){
                         try{
                             if(reader==null){
                                 var stream=new FileStream(window.Log,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
@@ -80,9 +115,6 @@ internal static class Setup
                     }
                 }finally{if(reader!=null)reader.Dispose();}
             }
-            installer.WaitForExit();
-            return installer.ExitCode;
-        }
     }
 
     internal static bool HasContent(string path)
@@ -153,6 +185,7 @@ internal static class Setup
                 var buffer=new byte[262144];
                 int bytes;
                 while((bytes=resource.Read(buffer,0,buffer.Length))>0){
+                    if(window!=null && window.Cancelled)return 1602;
                     output.Write(buffer,0,bytes);
                     if(window!=null)window.Report((int)(10*output.Position/resource.Length));
                 }
@@ -164,13 +197,26 @@ internal static class Setup
                 options += " INSTALLFOLDER=\"" + Normalize(directory) + "\"";
             if (window != null) window.Installing();
             if (classic && !uninstall) options += " FC_CLASSIC_ONLY=1";
-            if(!uninstall && Existing(!machine)!=null){
-                int removed=RemoveOtherScope(machine,log);
-                if(removed!=0 && removed!=3010)return removed;
-                int result=Execute(options,machine,window,uninstall);
-                return result==0?removed:result;
+            bool switching=!uninstall && Existing(!machine)!=null;
+            if(switching)options+=" FC_SWITCH=1";
+            if(!uninstall && window!=null){
+                if(window.Cancelled)return 1602;
+                options+=" FC_CANCEL="+window.CancelId;
             }
-            return Execute(options,machine,window,uninstall);
+            int result;
+            if(window!=null && !machine && !uninstall){
+                string properties=options.Substring(options.IndexOf("ALLUSERS=",StringComparison.Ordinal));
+                var transaction=Task.Run(()=>InstallLocal(package,properties,window));
+                MonitorLog(transaction.Wait,window,false);
+                result=transaction.Result;
+            }else result=Execute(options,machine,window,uninstall);
+            if(result!=0 && result!=3010)return window!=null && window.Cancelled && result==1603?1602:result;
+            // Keep the previous scope intact until the replacement transaction commits.
+            if(switching){
+                int removed=RemoveOtherScope(machine,stem+"-previous.log");
+                if(removed!=0)return removed;
+            }
+            return result;
         }
         catch (Exception ex)
         {
@@ -198,6 +244,16 @@ internal sealed class Wizard : Form
 #endif
     public int Result = 1602;
     public string Log, Failure;
+    internal readonly string CancelId=Guid.NewGuid().ToString("N");
+    readonly System.Threading.EventWaitHandle cancellation;
+    internal bool Cancelled {get {return cancellation.WaitOne(0);}}
+    void CancelInstall(){
+        if(!busy){Close();return;}
+        if(uninstall || Cancelled || !secondary.Enabled)return;
+        cancellation.Set();
+        secondary.Enabled=false;
+        UpdatePage(L("正在取消安装","Canceling setup"),L("正在等待当前步骤结束并回退更改，请稍候。","Waiting for the current operation and rolling back changes."));
+    }
     readonly bool classic, uninstall;
     readonly bool zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
     readonly Button primary = new Button(), secondary = new Button();
@@ -287,6 +343,8 @@ internal sealed class Wizard : Form
     internal Wizard(bool classicOnly, bool remove)
     {
         classic=classicOnly; uninstall=remove;
+        cancellation=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.ManualReset,@"Global\FileConverter.Cancel."+CancelId);
+        FormClosed+=delegate { cancellation.Dispose(); };
         using(var g=CreateGraphics()) scale=g.DpiX/96f;
         using(var source=typeof(Wizard).Assembly.GetManifestResourceStream("Logo.svg"))logo.Load(source);
         using(var icons=typeof(Wizard).Assembly.GetManifestResourceStream("App.ico"))
@@ -346,9 +404,9 @@ internal sealed class Wizard : Form
             Controls.Add(choices);
         }
         AcceptButton=primary; CancelButton=secondary;
-        secondary.Click+=delegate { Close(); };
+        secondary.Click+=delegate { CancelInstall(); };
         primary.Click+=Start;
-        FormClosing+=delegate(object sender,FormClosingEventArgs e){ if(busy && e.CloseReason==CloseReason.UserClosing)e.Cancel=true; };
+        FormClosing+=delegate(object sender,FormClosingEventArgs e){ if(busy && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;CancelInstall();} };
         progress.SetBounds(S(34),S(260),S(468),S(6));
         progress.Style=ProgressBarStyle.Continuous;
         progress.Visible=false;
@@ -420,6 +478,7 @@ internal sealed class Wizard : Form
         if(percent<=reported)return;
         reported=percent;
         BeginInvoke((Action)delegate {
+            if(finished || Cancelled)return;
             progress.Value=percent;
             if(percent>=10 && !finished){
                 heading=(uninstall?L("正在卸载","Uninstalling"):L("正在安装","Installing"))+"   "+percent+"%";
@@ -434,6 +493,7 @@ internal sealed class Wizard : Form
     public void Installing()
     {
         BeginInvoke((Action)delegate {
+            if(Cancelled)return;
             UpdatePage(uninstall?L("正在卸载","Uninstalling"):L("正在安装","Installing"),
                 uninstall?L("正在移除应用及资源管理器菜单。","Removing the app and Explorer commands."):
                 L("正在复制并压缩程序文件，配置资源管理器右键菜单。","Copying and compressing files and configuring Explorer commands."));
@@ -444,7 +504,7 @@ internal sealed class Wizard : Form
     {
         if(finished)
         {
-            if(Result!=0 && Result!=3010 && File.Exists(Log))
+            if(Result!=0 && Result!=3010 && Result!=1602 && File.Exists(Log))
             {
                 try { Process.Start(Path.Combine(Environment.SystemDirectory,"notepad.exe"),"\""+Log+"\""); }
                 catch(Exception ex){MessageBox.Show(ex.Message);}
@@ -477,13 +537,25 @@ internal sealed class Wizard : Form
         ClientSize=new Size(S(536),S(374));
         primary.Top=secondary.Top=ClientSize.Height-S(59);
         busy=true;
-        primary.Enabled=secondary.Enabled=false;
+        primary.Visible=false;
+        secondary.Left=primary.Left;
+        secondary.Visible=!uninstall;
+        secondary.Focus();
         progress.Visible=true;
         UpdatePage(L("正在准备","Preparing"),L("正在解包，请稍候。","Unpacking files. Please wait."));
         Result=await Task.Run(()=>Setup.Run(classic,uninstall,this,machine,directory));
-        if(Result==0 || Result==3010){progress.Value=100;await Task.Delay(260);}
+        secondary.Enabled=false;
+        if(Result==0 || Result==3010){progress.Value=100;}
         finished=true;busy=false;progress.Visible=false;
+        primary.Visible=true;
+        secondary.Left=S(234);
         primary.Enabled=secondary.Enabled=true;
+        if(Result==1602){
+            secondary.Visible=false;
+            primary.Text=L("完成","Finish");
+            UpdatePage(L("安装已取消","Installation canceled"),L("安装程序已停止。","Setup has stopped."));
+            return;
+        }
         bool ok=Result==0 || Result==3010;
         secondary.Visible=!ok && File.Exists(Log);
         secondary.Text=L("关闭","Close");
