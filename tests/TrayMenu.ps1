@@ -54,6 +54,10 @@ foreach($theme in 'Light','Dark'){
         $buttons=$menu.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)|Where-Object {$_.Current.ClassName -eq 'Button'}
         $buttons|ForEach-Object {$_.Current.Name}
         if($buttons.Count -ne 3){throw 'Expected three actions'}
+        $top=$buttons[0].Current.BoundingRectangle.Top-$r.Top
+        $bottom=$r.Bottom-$buttons[-1].Current.BoundingRectangle.Bottom
+        "Menu padding $top / $bottom"
+        if([Math]::Abs($top-$bottom) -gt 1){throw 'Asymmetric tray padding'}
         $buttons[-1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
         if(!$p.WaitForExit(4000)){throw 'Exit failed'}
     }finally{if(!$p.HasExited){$null=$p.CloseMainWindow()}}

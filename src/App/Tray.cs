@@ -88,9 +88,19 @@ sealed class Tray: IDisposable
         SetWindowLongW(handle,-20,GetWindowLongW(handle,-20)&~0x20301);
         SetWindowPos(handle,0,0,0,0,0,0x37); // FRAMECHANGED, keep position, size, activation and Z-order
         double scale=GetDpiForWindow(handle)/96d;
-        int width=(int)Math.Ceiling(148*scale),height=(int)Math.Ceiling((busy?153:121)*scale);
-        win.MoveAndResize(new RectInt32(Math.Clamp(pt.X-width/2,area.X,area.X+area.Width-width),
-            Math.Clamp(pt.Y-height,area.Y,area.Y+area.Height-height),width,height));
+        // Size to the actual rows, separator and symmetric panel padding.
+        menu.Measure(new Windows.Foundation.Size(148,double.PositiveInfinity));
+        int width=(int)Math.Ceiling(148*scale),height=(int)Math.Round(menu.DesiredSize.Height*scale);
+        // Fractional DPI rounds each row separately once the popup has a XamlRoot.
+        menu.Loaded+=(_,_)=>{
+            if(popup?.Content!=menu)return;
+            var last=(Button)menu.Children[menu.Children.Count-1];
+            int actual=(int)Math.Round((last.ActualOffset.Y+last.ActualHeight+((Button)menu.Children[0]).ActualOffset.Y)*scale);
+            if(actual>0 && actual!=height)Place(actual);
+        };
+        Place(height);
+        void Place(int pixels)=>win.MoveAndResize(new RectInt32(Math.Clamp(pt.X-width/2,area.X,area.X+area.Width-width),
+            Math.Clamp(pt.Y-pixels,area.Y,area.Y+area.Height-pixels),width,pixels));
         int round=2;
         DwmSetWindowAttribute(handle,33,ref round,4);
         int noBorder=-2,mode=dark?1:0;

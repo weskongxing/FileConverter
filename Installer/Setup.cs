@@ -256,10 +256,10 @@ internal sealed class Wizard : Form
     }
     readonly bool classic, uninstall;
     readonly bool zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
-    readonly Button primary = new Button(), secondary = new Button();
+    readonly Button primary = new SetupButton(), secondary = new SetupButton();
     readonly RadioButton user = new Option(), global = new Option(), custom = new Option();
     readonly TextBox path = new TextBox();
-    readonly Button browse = new Button();
+    readonly Button browse = new SetupButton();
     readonly Panel choices = new Panel();
     readonly ProgressBar progress = new ProgressBar();
     Color accent = Color.FromArgb(0, 99, 177);
@@ -285,7 +285,7 @@ internal sealed class Wizard : Form
         muted=dark?Color.LightGray:Color.FromArgb(74,93,116);
         foreach(Control c in choices.Controls) c.ForeColor=c is Label?muted:ink;
         path.BackColor=dark?Color.FromArgb(45,45,45):Color.White;
-        browse.FlatAppearance.BorderColor=dark?Color.DimGray:Color.Gainsboro;
+        browse.BackColor=dark?Color.FromArgb(56,56,56):Color.FromArgb(239,243,248);
         secondary.BackColor=dark?Color.FromArgb(56,56,56):Color.FromArgb(239,243,248);
         secondary.ForeColor=ink;
         primary.BackColor=accent;
@@ -298,6 +298,39 @@ internal sealed class Wizard : Form
         base.WndProc(ref m);
         if((m.Msg==26 || m.Msg==0x320 || m.Msg==0x31A) && Visible && !IsDisposed)
             BeginInvoke((Action)ApplyTheme);
+    }
+
+    // WinForms paints a default-button outline even with FlatAppearance.BorderSize=0.
+    // Preserve the native click, keyboard and accessibility behavior, but draw the surface.
+    sealed class SetupButton : Button
+    {
+        bool over,pressed;
+        public SetupButton(){DoubleBuffered=true;Cursor=Cursors.Hand;}
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);over=true;Invalidate();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);over=false;Invalidate();}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=e.Button==MouseButtons.Left;Invalidate();}
+        protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);pressed=false;Invalidate();}
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g=e.Graphics;
+            g.Clear(Parent.BackColor);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            int radius=Math.Max(3,(int)Math.Round(g.DpiX/16f));
+            using(var path=Round(ClientRectangle,radius))
+            using(var brush=new SolidBrush(BackColor)){
+                g.FillPath(brush,path);
+                if(over && Enabled){
+                    brush.Color=Color.FromArgb(pressed?36:18,ForeColor);
+                    g.FillPath(brush,path);
+                }
+            }
+            TextRenderer.DrawText(g,Text,Font,ClientRectangle,Enabled?ForeColor:SystemColors.GrayText,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+            if(Focused && ShowFocusCues && FindForm()==Form.ActiveForm){
+                using(var pen=new Pen(((Wizard)FindForm()).accent,2))
+                    g.DrawLine(pen,Width/3,Height-4,Width*2/3,Height-4);
+            }
+        }
     }
 
     sealed class Option : RadioButton
@@ -383,7 +416,7 @@ internal sealed class Wizard : Form
             browse.Text=L("浏览…","Browse…");
             browse.SetBounds(S(378),S(143),S(90),S(32));
             browse.FlatStyle=FlatStyle.Flat;
-            browse.FlatAppearance.BorderColor=Color.Gainsboro;
+            browse.FlatAppearance.BorderSize=0;
             browse.Click+=delegate {
                 using(var pick=new FolderBrowserDialog{SelectedPath=path.Text,Description=label.Text})
                     if(pick.ShowDialog(this)==DialogResult.OK)path.Text=pick.SelectedPath;
@@ -403,6 +436,8 @@ internal sealed class Wizard : Form
             choices.Controls.AddRange(new Control[]{user,global,custom,label,path,browse});
             Controls.Add(choices);
         }
+        Activated+=delegate { Invalidate(true); };
+        Deactivate+=delegate { Invalidate(true); };
         AcceptButton=primary; CancelButton=secondary;
         secondary.Click+=delegate { CancelInstall(); };
         primary.Click+=Start;

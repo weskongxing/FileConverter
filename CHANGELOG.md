@@ -1,5 +1,11 @@
 # Change Log
 
+## 1.2.6 · 2026-12-16
+
+- Draw installer buttons without inactive default outlines and balance tray menu padding at fractional DPI.
+- Update only the compact flag and menu header on toggles. Delegate standard backdrop activation to WinUI and record versioned XAML and CLR errors.
+- Exercise Explorer focus loss and both shell menu implementations after repeated toggles.
+
 ## 1.2.5 · 2026-12-16
 
 - Move cancellation buttons closer to the expander, extend drops across the conversion viewport and show a borderless, theme-aware Mica tray menu.

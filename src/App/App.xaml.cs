@@ -49,9 +49,15 @@ public sealed partial class App : Application
     record Batch(string Title,Work[] Items);
     public App(){
         InitializeComponent();
-        UnhandledException+=(_,e)=>{
-            try{File.AppendAllText(Path.Combine(Home,"UI-errors.log"),e.Exception+Environment.NewLine);}catch(IOException){}
-        };
+        UnhandledException+=(_,e)=>LogFailure("XAML",e.Exception);
+        AppDomain.CurrentDomain.UnhandledException+=(_,e)=>LogFailure("CLR",e.ExceptionObject as Exception);
+    }
+    static void LogFailure(string source,Exception ex){
+        try{
+            Directory.CreateDirectory(Home);
+            File.AppendAllText(Path.Combine(Home,"UI-errors.log"),
+                $"{DateTimeOffset.Now:O} {typeof(App).Assembly.GetName().Version} {source} {ex}{Environment.NewLine}");
+        }catch(Exception){ /* Error reporting must not raise a second exception. */ }
     }
     bool Running=>batches.Any(b=>b.Items.Any(w=>!w.Finished));
 

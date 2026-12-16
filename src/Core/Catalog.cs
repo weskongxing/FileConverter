@@ -48,24 +48,40 @@ public partial class SettingsService
 
     public static void ApplyCompact(Settings settings)
     {
-        PublishMenu(settings);
-        try{Save(settings,UserFile);}
-        catch{
-            settings.CompactMenu=!settings.CompactMenu;
-            PublishMenu(settings);
-            throw;
-        }
+        // Only the compact flag changes. Do not enumerate or serialize live preset models
+        // from a ToggleSwitch event while the window is losing focus.
+        if(!File.Exists(UserFile) || !File.Exists(Path.Combine(Home,"menu.tsv"))){Apply(settings);return;}
+        var xml=XElement.Load(UserFile,LoadOptions.PreserveWhitespace);
+        xml.SetElementValue(nameof(Settings.CompactMenu),settings.CompactMenu);
+        var index=Path.Combine(Home,"menu.tsv");
+        var old=File.ReadAllText(index,Encoding.Unicode);
+        var rows=old.StartsWith("\tcompact-",StringComparison.Ordinal)?old[(old.IndexOf('\n')+1)..]:old;
+        var suffix="."+Guid.NewGuid().ToString("N")+".tmp";
+        try{
+            xml.Save(UserFile+suffix,SaveOptions.DisableFormatting);
+            File.WriteAllText(index+suffix,CompactHeader(settings)+rows,Encoding.Unicode);
+            File.Move(index+suffix,index,true);
+            try{File.Move(UserFile+suffix,UserFile,true);}
+            catch{
+                File.WriteAllText(index+suffix,old,Encoding.Unicode);
+                File.Move(index+suffix,index,true);
+                throw;
+            }
+        }finally{File.Delete(index+suffix);File.Delete(UserFile+suffix);}
+    }
+
+    static string CompactHeader(Settings settings){
+        if(!settings.CompactMenu)return "";
+        bool english=settings.InterfaceLanguage=="en" || (settings.InterfaceLanguage!="zh-Hans" &&
+            System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh");
+        return (english?"\tcompact-en":"\tcompact-zh")+Environment.NewLine;
     }
 
     static void PublishMenu(Settings settings)
     {
         string index=Path.Combine(Home,"menu.tsv");
         var rows=settings.ConversionPresets.Select(p=>p.FullName+"\t"+string.Join(",",p.InputTypes));
-        if(settings.CompactMenu){
-            bool english=settings.InterfaceLanguage=="en" || (settings.InterfaceLanguage!="zh-Hans" &&
-                System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh");
-            rows=rows.Prepend(english?"\tcompact-en":"\tcompact-zh");
-        }
+        if(settings.CompactMenu)rows=rows.Prepend(CompactHeader(settings).TrimEnd());
         var temporary=index+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             File.WriteAllLines(temporary,rows,Encoding.Unicode);

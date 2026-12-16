@@ -8,7 +8,8 @@ using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv)
 {
     if(argc<3||argc>4)return 2;
-    bool compact=argc==4,more=false;
+    bool convert=argc==4 && !wcscmp(argv[3],L"convert");
+    bool compact=argc==4 && !convert,more=false;
     OK(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED));
     HMODULE shell=LoadLibraryW(argv[1]);
     assert(shell);
@@ -38,7 +39,10 @@ int wmain(int argc,wchar_t**argv)
         assert(!(flags & ECF_HASSUBCOMMANDS));
         LPWSTR text=nullptr;OK(sub->GetTitle(files.Get(),&text));
         if(compact && count==12)assert(!wcscmp(text,L"配置转换预设…"));
-        if(!wcscmp(text,L"To Jpg"))png=true;
+        if(!wcscmp(text,L"To Jpg")){
+            if(convert && !png)OK(sub->Invoke(files.Get(),nullptr));
+            png=true;
+        }
         if(!wcscmp(text,L"\u66f4\u591a") || !wcscmp(text,L"More")){
             assert(count==13 && compact);
             more=true;

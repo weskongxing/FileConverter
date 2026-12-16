@@ -84,39 +84,44 @@ public sealed partial class App
     }
     sealed class Surface
     {
-        readonly Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target;
-        readonly SystemBackdropConfiguration configuration=new(){IsInputActive=true};
-        MicaController mica;
-        DesktopAcrylicController acrylic;
+        readonly Window owner;
+        readonly Grid layout;
+        DesktopAcrylicController thin;
+        SystemBackdropConfiguration configuration;
         string material;
-        public bool Solid=>mica==null && acrylic==null;
+        public bool Solid=>owner.SystemBackdrop==null && thin==null;
         public Surface(Window window,Grid root){
-            target=window.As<Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop>();
-            void Sync()=>configuration.Theme=root.ActualTheme==ElementTheme.Dark?SystemBackdropTheme.Dark:SystemBackdropTheme.Light;
-            Sync();
-            root.ActualThemeChanged+=(_,_)=>Sync();
-            window.Activated+=(_,e)=>configuration.IsInputActive=e.WindowActivationState!=WindowActivationState.Deactivated;
-            window.Closed+=(_,_)=>Clear();
+            owner=window;layout=root;
+            window.Closed+=(_,_)=>ClearThin();
         }
-        void Clear(){
-            mica?.Dispose();mica=null;
-            acrylic?.Dispose();acrylic=null;
+        void SyncTheme(FrameworkElement sender,object args){
+            if(configuration!=null)
+                configuration.Theme=layout.ActualTheme==ElementTheme.Dark?SystemBackdropTheme.Dark:SystemBackdropTheme.Light;
+        }
+        void ClearThin(){
+            layout.ActualThemeChanged-=SyncTheme;
+            thin?.Dispose();thin=null;configuration=null;
         }
         public void Change(string next){
             if(material==next)return;
-            Clear();
+            ClearThin();
             material=next;
             try{
-                if(next is "Mica" or "MicaAlt" && MicaController.IsSupported()){
-                    mica=new MicaController{Kind=next=="Mica"?MicaKind.Base:MicaKind.BaseAlt};
-                    mica.SetSystemBackdropConfiguration(configuration);
-                    if(!mica.AddSystemBackdropTarget(target))Clear();
-                }else if(next is "Acrylic" or "Thin" && DesktopAcrylicController.IsSupported()){
-                    acrylic=new DesktopAcrylicController{Kind=next=="Thin"?DesktopAcrylicKind.Thin:DesktopAcrylicKind.Base};
-                    acrylic.SetSystemBackdropConfiguration(configuration);
-                    if(!acrylic.AddSystemBackdropTarget(target))Clear();
+                // WinUI owns activation changes. Do not call a managed controller from WM_ACTIVATE.
+                owner.SystemBackdrop=null;
+                if(next is "Mica" or "MicaAlt" && MicaController.IsSupported())
+                    owner.SystemBackdrop=new MicaBackdrop{Kind=next=="Mica"?MicaKind.Base:MicaKind.BaseAlt};
+                else if(next=="Acrylic" && DesktopAcrylicController.IsSupported())
+                    owner.SystemBackdrop=new DesktopAcrylicBackdrop();
+                else if(next=="Thin" && DesktopAcrylicController.IsSupported()){
+                    configuration=new SystemBackdropConfiguration{IsInputActive=true};
+                    SyncTheme(layout,null);
+                    layout.ActualThemeChanged+=SyncTheme;
+                    thin=new DesktopAcrylicController{Kind=DesktopAcrylicKind.Thin};
+                    thin.SetSystemBackdropConfiguration(configuration);
+                    if(!thin.AddSystemBackdropTarget(owner.As<Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop>()))ClearThin();
                 }
-            }catch(System.Runtime.InteropServices.COMException){Clear();}
+            }catch(System.Runtime.InteropServices.COMException){ClearThin();}
         }
     }
 
