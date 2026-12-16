@@ -1,11 +1,9 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
- <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="1.2.0" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUserOrMachine">
-  <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of File Converter is installed."/>
+ <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="1.2.1" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUserOrMachine">
+  <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of File Converter is installed."/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
   <StandardDirectory Id="ProgramFiles64Folder">
-   <Directory Id="Developer" Name="weskongxing">
-    <Directory Id="INSTALLFOLDER" Name="FileConverterApp"/>
-   </Directory>
+   <Directory Id="INSTALLFOLDER" Name="FileConverter"/>
   </StandardDirectory>
   <StandardDirectory Id="ProgramMenuFolder"/>
   <Feature Id="Complete" Title="File Converter">

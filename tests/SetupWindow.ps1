@@ -41,7 +41,7 @@ try{
     if(!$started -and !$Remove){
         $custom=$all|Where-Object {$_.Current.Name -in '自定义安装','Custom installation'}|Select-Object -First 1
         if(!$custom){continue}
-        $scope=$all|Where-Object {$_.Current.Name -like '全局安装*' -or $_.Current.Name -like 'All users*'}|Select-Object -First 1
+        $scope=$all|Where-Object {$_.Current.Name -like '为所有用户安装*' -or $_.Current.Name -like 'Install for all users*'}|Select-Object -First 1
         $user=$all|Where-Object {$_.Current.Name -in '为我安装','Just for me'}|Select-Object -First 1
         if(!($user.Current.BoundingRectangle.Bottom -le $scope.Current.BoundingRectangle.Top -and
              $scope.Current.BoundingRectangle.Bottom -le $custom.Current.BoundingRectangle.Top)){throw 'Expected three rows'}
@@ -54,11 +54,6 @@ try{
             $show=$choice -eq $custom
             if(([bool]$edit -ne $show) -or ([bool]$browse -ne $show)){throw "Wrong folder visibility for $($choice.Current.Name)"}
             if($show -and $Destination){
-                if($Machine){
-                    $check=$visible|Where-Object {$_.Current.Name -like '为所有用户安装*' -or $_.Current.Name -like 'Install for all users*'}|Select-Object -First 1
-                    $null=[ConsoleMonitor]::PostMessage([IntPtr]$check.Current.NativeWindowHandle,245,[IntPtr]::Zero,[IntPtr]::Zero)
-                    Start-Sleep -Milliseconds 300
-                }
                 $null=[ConsoleMonitor]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle,12,[IntPtr]::Zero,$Destination)
                 break
             }

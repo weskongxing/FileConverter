@@ -23,9 +23,43 @@ internal static class Setup
 
     internal static string DefaultPath(bool machine)
     {
-        return Existing(machine) ?? Path.Combine(Environment.GetFolderPath(machine?
-            Environment.SpecialFolder.ProgramFiles:Environment.SpecialFolder.LocalApplicationData),
-            "weskongxing","FileConverterApp");
+        return machine
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"FileConverter")
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","FileConverter");
+    }
+
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)]
+    static extern int MsiEnumRelatedProducts(string upgrade,int reserved,int index,System.Text.StringBuilder code);
+    [DllImport("msi.dll",CharSet=CharSet.Unicode)]
+    static extern int MsiGetProductInfoEx(string code,string sid,int context,string property,System.Text.StringBuilder value,ref int length);
+
+    // Windows Installer handles related products in the same context transactionally.
+    static int RemoveOtherScope(bool machine,string log)
+    {
+        const string upgrade="{A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4}";
+        var code=new System.Text.StringBuilder(39);
+        for(int i=0;;i++){
+            int status=MsiEnumRelatedProducts(upgrade,0,i,code);
+            if(status!=0)return status==259?1605:status;
+            int length=64;
+            var version=new System.Text.StringBuilder(length);
+            status=MsiGetProductInfoEx(code.ToString(),null,machine?2:4,"VersionString",version,ref length);
+            if(status==1605)continue;
+            if(status!=0)return status;
+            if(new Version(version.ToString())>Assembly.GetExecutingAssembly().GetName().Version)return 1638;
+            return Execute("/x "+code+" /qn /norestart /L*v \""+log+"\"",!machine);
+        }
+    }
+
+    static int Execute(string options,bool machine)
+    {
+        using(var installer=Process.Start(new ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory,"msiexec.exe"),options){
+            UseShellExecute=machine,Verb=machine?"runas":"",CreateNoWindow=true}))
+        {
+            installer.WaitForExit();
+            return installer.ExitCode;
+        }
     }
 
     internal static bool HasContent(string path)
@@ -67,7 +101,7 @@ internal static class Setup
         }
 
         bool machine=Existing(false)==null && Existing(true)!=null;
-        if (quiet) return Run(classic, uninstall, null, machine, DefaultPath(machine));
+        if (quiet) return Run(classic, uninstall, null, machine, Existing(machine) ?? DefaultPath(machine));
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         Application.EnableVisualStyles();
         using (var window = new Wizard(classic, uninstall))
@@ -102,12 +136,13 @@ internal static class Setup
                 options += " INSTALLFOLDER=\"" + Normalize(directory) + "\"";
             if (window != null) window.Installing();
             if (classic && !uninstall) options += " FC_CLASSIC_ONLY=1";
-            using (var installer = Process.Start(new ProcessStartInfo(
-                Path.Combine(Environment.SystemDirectory, "msiexec.exe"), options) { UseShellExecute = machine, Verb = machine ? "runas" : "", CreateNoWindow = true }))
-            {
-                installer.WaitForExit();
-                return installer.ExitCode;
+            if(!uninstall && Existing(!machine)!=null){
+                int removed=RemoveOtherScope(machine,log);
+                if(removed!=0 && removed!=3010)return removed;
+                int result=Execute(options,machine);
+                return result==0?removed:result;
             }
+            return Execute(options,machine);
         }
         catch (Exception ex)
         {
@@ -138,16 +173,70 @@ internal sealed class Wizard : Form
     readonly bool classic, uninstall;
     readonly bool zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
     readonly Button primary = new Button(), secondary = new Button();
-    readonly RadioButton user = new RadioButton(), global = new RadioButton(), custom = new RadioButton();
-    readonly CheckBox allUsers = new CheckBox();
+    readonly RadioButton user = new Option(), global = new Option(), custom = new Option();
     readonly TextBox path = new TextBox();
     readonly Button browse = new Button();
     readonly Panel choices = new Panel();
     readonly ProgressBar progress = new ProgressBar();
-    readonly Color accent = Color.FromArgb(0, 99, 177);
-    readonly Color ink = Color.FromArgb(24, 36, 56);
-    readonly Color muted = Color.FromArgb(74, 93, 116);
+    Color accent = Color.FromArgb(0, 99, 177);
+    Color ink = Color.FromArgb(24, 36, 56);
+    Color muted = Color.FromArgb(74, 93, 116);
     readonly float scale;
+    bool dark;
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd,int attribute,ref int value,int size);
+
+    void ApplyTheme()
+    {
+        const string key=@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        dark=(int)Microsoft.Win32.Registry.GetValue(key,"AppsUseLightTheme",1)==0;
+        int mode=dark?1:0;
+        if(DwmSetWindowAttribute(Handle,20,ref mode,4)!=0)
+            DwmSetWindowAttribute(Handle,19,ref mode,4);
+        int rgb=(int)Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\DWM","AccentColor",0xd77800);
+        accent=Color.FromArgb(rgb&255,(rgb>>8)&255,(rgb>>16)&255);
+        BackColor=dark?Color.FromArgb(32,32,32):Color.White;
+        ForeColor=ink=dark?Color.WhiteSmoke:Color.FromArgb(24,36,56);
+        muted=dark?Color.LightGray:Color.FromArgb(74,93,116);
+        foreach(Control c in choices.Controls) c.ForeColor=c is Label?muted:ink;
+        path.BackColor=dark?Color.FromArgb(45,45,45):Color.White;
+        browse.FlatAppearance.BorderColor=dark?Color.DimGray:Color.Gainsboro;
+        secondary.BackColor=dark?Color.FromArgb(56,56,56):Color.FromArgb(239,243,248);
+        secondary.ForeColor=ink;
+        primary.BackColor=accent;
+        primary.ForeColor=accent.R*299+accent.G*587+accent.B*114>145000?Color.Black:Color.White;
+        Invalidate(true);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        base.WndProc(ref m);
+        if((m.Msg==26 || m.Msg==0x320 || m.Msg==0x31A) && Visible && !IsDisposed)
+            BeginInvoke((Action)ApplyTheme);
+    }
+
+    sealed class Option : RadioButton
+    {
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var form=(Wizard)FindForm();
+            int d=form.S(16),y=(Height-d)/2;
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using(var brush=new SolidBrush(form.accent))
+            using(var pen=new Pen(form.muted)){
+                if(Checked){
+                    e.Graphics.FillEllipse(brush,1,y,d,d);
+                    int inset=form.S(5);
+                    brush.Color=form.primary.ForeColor;
+                    e.Graphics.FillEllipse(brush,1+inset,y+inset,d-2*inset,d-2*inset);
+                }else e.Graphics.DrawEllipse(pen,1,y,d,d);
+            }
+            TextRenderer.DrawText(e.Graphics,Text,Font,new Rectangle(form.S(23),0,Width-form.S(23),Height),
+                ForeColor,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+            if(Focused && ShowFocusCues)ControlPaint.DrawFocusRectangle(e.Graphics,ClientRectangle,ForeColor,BackColor);
+        }
+    }
+
     string heading, detail;
     bool busy, finished;
     string L(string cn, string en) { return zh ? cn : en; }
@@ -179,18 +268,15 @@ internal sealed class Wizard : Form
         {
             choices.SetBounds(S(34),S(182),S(468),S(108));
             user.Text=L("为我安装","Just for me");
-            global.Text=L("全局安装（需要管理员权限）","All users (administrator required)");
+            global.Text=L("为所有用户安装（需要管理员权限）","Install for all users (administrator required)");
             custom.Text=L("自定义安装","Custom installation");
             user.SetBounds(0,0,S(468),S(34));
             global.SetBounds(0,S(36),S(468),S(34));
             custom.SetBounds(0,S(72),S(468),S(34));
-            allUsers.Text=L("为所有用户安装（需要管理员权限）","Install for all users (administrator required)");
-            allUsers.SetBounds(0,S(187),S(468),S(30));
-            allUsers.Checked=machine;
             var label=new Label{Text=L("安装位置","Install location"),ForeColor=muted};
             label.SetBounds(0,S(115),S(300),S(24));
             path.AccessibleName=label.Text;
-            path.Text=Setup.DefaultPath(machine);
+            path.Text=Setup.DefaultPath(false);
             path.SetBounds(0,S(146),S(368),S(30));
             browse.Text=L("浏览…","Browse…");
             browse.SetBounds(S(378),S(143),S(90),S(32));
@@ -200,22 +286,19 @@ internal sealed class Wizard : Form
                 using(var pick=new FolderBrowserDialog{SelectedPath=path.Text,Description=label.Text})
                     if(pick.ShowDialog(this)==DialogResult.OK)path.Text=pick.SelectedPath;
             };
-            label.Visible=path.Visible=browse.Visible=allUsers.Visible=false;
-            allUsers.CheckedChanged+=delegate {
-                if(path.Text==Setup.DefaultPath(!allUsers.Checked))
-                    path.Text=Setup.DefaultPath(allUsers.Checked);
-            };
+            label.Visible=path.Visible=browse.Visible=false;
+
             custom.CheckedChanged+=delegate {
                 bool show=custom.Checked;
                 SuspendLayout();
-                choices.Height=S(show?220:108);
-                label.Visible=path.Visible=browse.Visible=allUsers.Visible=show;
-                ClientSize=new Size(S(536),S(show?502:390));
+                choices.Height=S(show?182:108);
+                label.Visible=path.Visible=browse.Visible=show;
+                ClientSize=new Size(S(536),S(show?464:390));
                 primary.Top=secondary.Top=ClientSize.Height-S(59);
                 ResumeLayout();
                 Invalidate();
             };
-            choices.Controls.AddRange(new Control[]{user,global,custom,label,path,browse,allUsers});
+            choices.Controls.AddRange(new Control[]{user,global,custom,label,path,browse});
             Controls.Add(choices);
         }
         AcceptButton=primary; CancelButton=secondary;
@@ -226,6 +309,7 @@ internal sealed class Wizard : Form
         progress.Style=ProgressBarStyle.Marquee;
         progress.Visible=false;
         Controls.Add(progress);
+        ApplyTheme();
     }
 
     void Configure(Button b,int x,string title,bool main)
@@ -266,9 +350,10 @@ internal sealed class Wizard : Form
         Graphics g=e.Graphics;
         g.SmoothingMode=SmoothingMode.AntiAlias;
         var banner=new Rectangle(0,0,S(536),S(112));
-        using(var fill=new LinearGradientBrush(banner,Color.FromArgb(221,239,255),Color.FromArgb(230,229,255),18f))
+        using(var fill=new LinearGradientBrush(banner,dark?Color.FromArgb(42,42,42):Color.White,BackColor,18f))
             g.FillRectangle(fill,banner);
-        using(var pen=new Pen(Color.FromArgb(90,255,255,255),S(16)))
+        using(var tint=new SolidBrush(Color.FromArgb(40,accent)))g.FillRectangle(tint,banner);
+        using(var pen=new Pen(Color.FromArgb(dark?18:120,255,255,255),S(16)))
             for(int i=0;i<3;i++)g.DrawEllipse(pen,S(350+42*i),S(-66),S(210),S(210));
         g.DrawIcon(Icon,new Rectangle(S(34),S(24),S(64),S(64)));
         Draw(g,"File Converter",116,26,370,38,19,ink,true);
@@ -276,7 +361,7 @@ internal sealed class Wizard : Form
         Draw(g,heading,34,137,468,38,16,ink,true);
         Draw(g,detail,34,183,468,68,11,muted,false);
         if(uninstall && !busy && !finished)Draw(g,global.Checked?L("所有用户","All users"):L("仅对当前用户生效","For the current user"),34,254,468,28,10,muted,false);
-        g.DrawLine(Pens.Gainsboro,0,ClientSize.Height-S(82),ClientSize.Width,ClientSize.Height-S(82));
+        g.DrawLine(dark?Pens.DimGray:Pens.Gainsboro,0,ClientSize.Height-S(82),ClientSize.Width,ClientSize.Height-S(82));
     }
 
     void UpdatePage(string title,string description)
@@ -307,7 +392,7 @@ internal sealed class Wizard : Form
             return;
         }
         if(busy)return;
-        bool machine=global.Checked || (custom.Checked && allUsers.Checked);
+        bool machine=global.Checked;
         var directory=custom.Checked?path.Text:Setup.DefaultPath(machine);
         if(!uninstall)
         {
@@ -315,10 +400,7 @@ internal sealed class Wizard : Form
             {
                 directory=Setup.Normalize(directory);
                 var existing=Setup.Existing(machine);
-                if(Setup.Existing(!machine)!=null && existing==null){
-                    MessageBox.Show(this,L("请先卸载另一安装范围的版本，个人设置会保留。","Uninstall the other scope first. Personal settings will be kept."));
-                    return;
-                }
+
                 if(Directory.Exists(directory) && Setup.HasContent(directory) &&
                     !string.Equals(directory,(existing??"").TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)){
                     MessageBox.Show(this,L("请选择一个空文件夹，或在路径末尾添加新的子目录。","Select an empty folder or append a new subfolder."));

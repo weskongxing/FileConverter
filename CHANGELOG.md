@@ -1,5 +1,9 @@
 # Change Log
 
+## 1.2.1 · 2026-12-16
+
+- Replace previous installations automatically, simplify folder choices and follow Windows app theme, accent and UI language.
+
 ## 1.2.0 · 2026-12-16
 
 - Stack setup choices vertically and show the folder picker only for custom installations.

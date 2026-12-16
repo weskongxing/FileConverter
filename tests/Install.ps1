@@ -1,13 +1,14 @@
-﻿param([switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu,[switch]$Interactive,[switch]$CustomPath,[switch]$Machine)
+﻿param([switch]$Upgrade120,[switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu,[switch]$Interactive,[switch]$CustomPath,[switch]$Machine)
 $ErrorActionPreference='Stop'
 $version=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Version
 $release=$version -replace '\.0$',''
-$root=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverterApp'
+$root=Join-Path $env:LOCALAPPDATA 'Programs/FileConverter'
 $destination=''
 if($Machine){
  if(!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))){throw 'Global test requires an elevated account'}
- $root=Join-Path $env:ProgramFiles 'weskongxing\FileConverterApp'
+ $root=Join-Path $env:ProgramFiles 'FileConverter'
 }
+if($CustomPath -and $Machine){throw "Custom installs are per user"}
 if($CustomPath){$root=Join-Path $env:LOCALAPPDATA ("FC test 路径 "+[guid]::NewGuid());$destination=$root}
 if($Machine -or $CustomPath){$Interactive=$true}
 if((Test-Path 'HKLM:\Software\weskongxing\FileConverter') -or (Test-Path 'HKCU:\Software\weskongxing\FileConverter')){throw 'Existing installation key'}
@@ -36,11 +37,20 @@ function Invoke-TestInstaller([string]$mode,[string]$variant){
 $before=@(Get-ChildItem $config -File -ErrorAction SilentlyContinue | Get-FileHash)
 $installed=$false
 try{
+ if($Upgrade120){
+    if($Machine -or !$Interactive){throw 'Upgrade test requires interactive user install'}
+    $legacy=Join-Path $env:LOCALAPPDATA 'weskongxing\FileConverterApp'
+    if(Test-Path "$legacy\FileConverter.exe"){throw 'Legacy directory in use'}
+    $old=(Resolve-Path 'artifacts/FileConverter-1.2.0-Lite-Setup-x64.exe').Path
+    $process=Start-Process $old -ArgumentList '/quiet' -WindowStyle Hidden -PassThru -Wait
+    if($process.ExitCode -or !(Test-Path "$legacy\FileConverter.exe")){throw 'Legacy install failed'}
+ }
  $variants=@($Edition)
  if($SwitchEdition){$variants+=@('Lite','Full') | Where-Object {$_ -ne $Edition};$variants+=$Edition}
  foreach($variant in $variants){
   Invoke-TestInstaller 'i' $variant
   $installed=$variant
+  if($Upgrade120 -and (Test-Path "$legacy/FileConverter.exe")){throw "Old executable remains"}
   foreach($component in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll'){
      if((Test-Path "$root/$component") -ne ($variant -eq 'Full')){throw "Wrong runtime in $variant ($component)"}
   }

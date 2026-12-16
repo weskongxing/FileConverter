@@ -14,9 +14,9 @@
 
 ## 安装范围和位置
 
-“为我安装”默认使用 `%LOCALAPPDATA%\weskongxing\FileConverterApp`。“全局安装”默认使用 `%ProgramFiles%\weskongxing\FileConverterApp`，需要管理员批准。选择“自定义安装”后才显示安装位置和“浏览…”按钮，可勾选为所有用户安装。请选择空的本地目录或尚未创建的子目录，路径长度上限为 200 个字符。全局安装请使用仅管理员可写的位置。
+“为我安装”使用 %LOCALAPPDATA%\Programs\FileConverter。“为所有用户安装”使用 %ProgramFiles%\FileConverter，需要管理员批准。“自定义安装”仅为当前用户安装，请选择空的本地目录或尚未创建的子目录，路径长度上限为 200 个字符。安装器自动读取系统应用主题、强调色和语言，中文以外使用英文。
 
-同范围升级会带入现有安装目录。切换范围前请卸载原版本，个人配置会保留。全局安装共享程序文件、开始菜单快捷方式和经典菜单注册。Windows 11 现代菜单按用户注册，其他账户可在设置中重试注册。
+同范围升级由 MSI 自动替换旧版。切换范围时先卸载本项目的旧版，再安装新版，个人配置保留。跨范围安装失败时需重新安装。静默更新沿用已注册路径。全局安装共享程序文件、开始菜单快捷方式和经典菜单注册。Windows 11 现代菜单按用户注册，其他账户可在设置中重试注册。
 
 ## 右键菜单
 
@@ -28,7 +28,7 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 0.1.4 起，MSI 安装主程序时无需启动 WinUI 窗口。开发包在 Windows 11 环境尝试注册现代菜单，失败时仍会安装经典菜单。可在设置中查看注册提示并重试。安装程序不会自动启用开发者模式。
 
-运行 `FileConverter-1.2.0-Lite-Setup-x64.exe` 或 `FileConverter-1.2.0-Full-Setup-x64.exe`。安装窗口显示当前版本与三种安装方式。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
+运行 `FileConverter-1.2.1-Lite-Setup-x64.exe` 或 `FileConverter-1.2.1-Full-Setup-x64.exe`。安装窗口显示当前版本与三种安装方式。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
 
 ## 输出和历史
 
