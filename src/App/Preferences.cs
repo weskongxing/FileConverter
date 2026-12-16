@@ -59,6 +59,22 @@ public sealed partial class App
         Option("\uE700",L("预设图标","Preset icons"),L("在现代右键菜单中显示图标","Show icons in the modern context menu"),icons);
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
             body.Children.Add(Card(Row(Caption(L("资源管理器右键菜单","File Explorer context menu"),L("部分 Windows 版本会将扩展收起到“应用扩展”中。","Windows may group commands under App extensions.")),Button(L("系统设置","System settings"),()=>Try(()=>Process.Start(new ProcessStartInfo("ms-settings:personalization-contextmenu"){UseShellExecute=true}))))));
+        if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)){
+            var installed=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\weskongxing\FileConverter","InstallPath",null) as string;
+            if(string.Equals(installed?.TrimEnd('\\'),AppContext.BaseDirectory.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)){
+                try{_ = Windows.ApplicationModel.Package.Current.Id.Name;}
+                catch(Exception){
+                    var note=new InfoBar{IsOpen=true,Severity=InfoBarSeverity.Warning,
+                        Title=L("现代右键菜单未注册，经典菜单仍可使用。","Modern menu unavailable. Classic menu is still available."),
+                        Message=L("开发测试包需要开发者模式。","Developer builds require Developer Mode.")};
+                    note.ActionButton=Button(L("重试注册","Retry registration"),async ()=>{
+                        try{await Identity.Register();note.Severity=InfoBarSeverity.Success;note.Title=L("已注册，请重启应用","Registered. Restart the app.");note.Message="";note.ActionButton=null;}
+                        catch(Exception ex){note.Message=ex.Message;}
+                    });
+                    body.Children.Add(note);
+                }
+            }
+        }
         void Changed()=>Try(()=>{
             if(!double.IsFinite(count.Value)||!double.IsFinite(delay.Value)||hw.SelectedItem==null)return;
             cfg.MaximumNumberOfSimultaneousConversions=checked((int)count.Value);

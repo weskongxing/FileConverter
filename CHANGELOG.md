@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.1.4 · 2026-12-16
+
+- Decouple optional Explorer registration from application startup and include the x64 CRT required by Ghostscript.
+
 ## 0.1.3 · 2026-12-16
 
 - Replace the separate preset chooser with cascading menus of up to ten rows.

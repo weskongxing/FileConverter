@@ -1,5 +1,5 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
- <Package Name="File Converter" Manufacturer="weskongxing" Version="0.1.3" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
+ <Package Name="File Converter" Manufacturer="weskongxing" Version="0.1.4" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
   <MajorUpgrade DowngradeErrorMessage="A newer version of File Converter is installed."/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="medium"/>
   <StandardDirectory Id="LocalAppDataFolder">
@@ -23,11 +23,13 @@
     <RegistryValue Root="HKCU" Key="Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter" Type="string" Value="{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}"/>
    </Component>
   </Feature>
-  <CustomAction Id="AddIdentity" FileRef="Exe" ExeCommand="--register-shell-extension" Execute="deferred" Impersonate="yes" Return="check"/>
+  <Property Id="FC_CLASSIC_ONLY" Secure="yes"/>
+  <CustomAction Id="AddIdentity" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="yes" Return="ignore"
+    ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$ErrorActionPreference='Stop'; if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt '22000') { exit 0 }; $root=(Get-Location).Path; try { if (Test-Path -LiteralPath '.\DeveloperIdentity\AppxManifest.xml') { Add-AppxPackage -Register (Join-Path $root 'DeveloperIdentity\AppxManifest.xml') -ExternalLocation $root } else { Add-AppxPackage -Path (Join-Path $root 'Identity.msix') -ExternalLocation $root } } catch { $_ | Out-String | Set-Content -Encoding UTF8 (Join-Path $env:TEMP 'FileConverter-Registration.log'); exit 1 }&quot;"/>
   <CustomAction Id="RemoveIdentity" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="yes" Return="check"
     ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$ErrorActionPreference='Stop'; Get-AppxPackage -Name weskongxing.FileConverter | Where-Object { $_.Publisher -eq 'CN=weskongxing.FileConverter' } | Remove-AppxPackage&quot;"/>
   <InstallExecuteSequence>
-   <Custom Action="AddIdentity" After="InstallFiles" Condition="NOT REMOVE"/>
+   <Custom Action="AddIdentity" After="InstallFiles" Condition="NOT REMOVE AND NOT FC_CLASSIC_ONLY"/>
    <Custom Action="RemoveIdentity" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/>
   </InstallExecuteSequence>
  </Package>

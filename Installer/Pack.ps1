@@ -9,6 +9,12 @@ try {
     dotnet publish ../src/App -c Release -r win-x64 --self-contained -p:DisableTransitiveFrameworkReferenceDownloads=true -p:WindowsAppSDKSelfContained=true -o bin/app
     Assert-ToolExit 'Publish'
  }
+ $vs=& "$env:ProgramFiles (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+ $crt=Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+ if(!$crt){throw 'Missing Visual C++ x64 redistributable files'}
+ foreach($dll in 'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll'){
+    Copy-Item (Join-Path $crt.DirectoryName $dll) bin/app -Force
+ }
  & ../src/Shell/build.cmd
  Assert-ToolExit 'Shell'
  Copy-Item ../src/Shell/bin/FileConverterShell.dll,../LICENSE.md bin/app -Force
