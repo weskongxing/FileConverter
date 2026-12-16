@@ -1,5 +1,9 @@
 # Change Log
 
+## 1.2.0 · 2026-12-16
+
+- Stack setup choices vertically and show the folder picker only for custom installations.
+
 ## 0.1.10 · 2026-12-16
 
 - Choose current-user or all-users installation, edit the destination or browse for a local folder, and reuse registered paths during upgrades.

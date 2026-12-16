@@ -38,21 +38,32 @@ try{
     if($p.MainWindowHandle -eq [IntPtr]::Zero){continue}
     $w=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
     $all=$w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
-    if(!$started -and !$Remove -and ($Destination -or $Machine)){
+    if(!$started -and !$Remove){
+        $custom=$all|Where-Object {$_.Current.Name -in '自定义安装','Custom installation'}|Select-Object -First 1
+        if(!$custom){continue}
         $scope=$all|Where-Object {$_.Current.Name -like '全局安装*' -or $_.Current.Name -like 'All users*'}|Select-Object -First 1
-        $edit=$all|Where-Object {$_.Current.ClassName -like '*.EDIT.*'}|Select-Object -First 1
-        if(!$scope -or !$edit){continue}
-        $null=[ConsoleMonitor]::PostMessage([IntPtr]$scope.Current.NativeWindowHandle,245,[IntPtr]::Zero,[IntPtr]::Zero)
-        Start-Sleep -Milliseconds 400
-        $value=$edit
-        if(!$value.Current.Name.StartsWith($env:ProgramFiles)){throw "Wrong machine path $($value.Current.Name)"}
-        if(!$Machine){
-            $user=$all|Where-Object {$_.Current.Name -in '为我安装','Just for me'}|Select-Object -First 1
-            $null=[ConsoleMonitor]::PostMessage([IntPtr]$user.Current.NativeWindowHandle,245,[IntPtr]::Zero,[IntPtr]::Zero)
-            Start-Sleep -Milliseconds 400
+        $user=$all|Where-Object {$_.Current.Name -in '为我安装','Just for me'}|Select-Object -First 1
+        if(!($user.Current.BoundingRectangle.Bottom -le $scope.Current.BoundingRectangle.Top -and
+             $scope.Current.BoundingRectangle.Bottom -le $custom.Current.BoundingRectangle.Top)){throw 'Expected three rows'}
+        foreach($choice in @($user,$custom,$scope,$user)){
+            $null=[ConsoleMonitor]::PostMessage([IntPtr]$choice.Current.NativeWindowHandle,245,[IntPtr]::Zero,[IntPtr]::Zero)
+            Start-Sleep -Milliseconds 300
+            $visible=$w.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition)
+            $edit=$visible|Where-Object {$_.Current.ClassName -like '*.EDIT.*' -and !$_.Current.IsOffscreen}|Select-Object -First 1
+            $browse=$visible|Where-Object {$_.Current.Name -like '浏览*' -or $_.Current.Name -like 'Browse*'}|Select-Object -First 1
+            $show=$choice -eq $custom
+            if(([bool]$edit -ne $show) -or ([bool]$browse -ne $show)){throw "Wrong folder visibility for $($choice.Current.Name)"}
+            if($show -and $Destination){
+                if($Machine){
+                    $check=$visible|Where-Object {$_.Current.Name -like '为所有用户安装*' -or $_.Current.Name -like 'Install for all users*'}|Select-Object -First 1
+                    $null=[ConsoleMonitor]::PostMessage([IntPtr]$check.Current.NativeWindowHandle,245,[IntPtr]::Zero,[IntPtr]::Zero)
+                    Start-Sleep -Milliseconds 300
+                }
+                $null=[ConsoleMonitor]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle,12,[IntPtr]::Zero,$Destination)
+                break
+            }
+            if($Machine -and $choice -eq $scope){break}
         }
-        if($Destination){$null=[ConsoleMonitor]::SendMessage([IntPtr]$edit.Current.NativeWindowHandle,12,[IntPtr]::Zero,$Destination)}
-        "Target $($value.Current.Name)"
     }
     $button=$all | Where-Object {$_.Current.IsEnabled -and $_.Current.Name -in '安装','卸载','Install','Uninstall','完成','Finish'} |Select-Object -First 1
     if(!$button){continue}

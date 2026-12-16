@@ -138,7 +138,8 @@ internal sealed class Wizard : Form
     readonly bool classic, uninstall;
     readonly bool zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
     readonly Button primary = new Button(), secondary = new Button();
-    readonly RadioButton user = new RadioButton(), global = new RadioButton();
+    readonly RadioButton user = new RadioButton(), global = new RadioButton(), custom = new RadioButton();
+    readonly CheckBox allUsers = new CheckBox();
     readonly TextBox path = new TextBox();
     readonly Button browse = new Button();
     readonly Panel choices = new Panel();
@@ -163,13 +164,12 @@ internal sealed class Wizard : Form
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.None;
         DoubleBuffered=true;
-        ClientSize=new Size(S(536),S(remove?374:492));
+        ClientSize=new Size(S(536),S(remove?374:390));
         BackColor=Color.White;
         Font=new Font(zh?"Microsoft YaHei UI":"Segoe UI",10);
         heading=remove?L("卸载 File Converter","Uninstall File Converter"):L("安装 File Converter","Install File Converter");
         detail=remove?L("将移除应用和右键菜单，保留你的预设、历史和转换文件。","Remove the app and Explorer commands. Presets, history and converted files will be kept."):
-            Edition=="Lite"?L("使用系统的 .NET 10 x64。首次启动时若缺少运行时，应用会提示下载。","Uses .NET 10 x64 on this PC. If missing, the app will offer a download at launch."):
-            L("已包含 .NET 10 运行时，安装后即可离线使用。","Includes the .NET 10 runtime for offline use.");
+            string.Empty;
         Configure(primary,370,remove?L("卸载","Uninstall"):L("安装","Install"),true);
         Configure(secondary,234,L("取消","Cancel"),false);
         bool machine=Setup.Existing(false)==null && Setup.Existing(true)!=null;
@@ -177,26 +177,45 @@ internal sealed class Wizard : Form
         user.Checked=!machine;
         if(!remove)
         {
-            choices.SetBounds(S(34),S(234),S(468),S(150));
+            choices.SetBounds(S(34),S(182),S(468),S(108));
             user.Text=L("为我安装","Just for me");
             global.Text=L("全局安装（需要管理员权限）","All users (administrator required)");
-            user.SetBounds(0,0,S(153),S(33));
-            global.SetBounds(S(160),0,S(308),S(33));
+            custom.Text=L("自定义安装","Custom installation");
+            user.SetBounds(0,0,S(468),S(34));
+            global.SetBounds(0,S(36),S(468),S(34));
+            custom.SetBounds(0,S(72),S(468),S(34));
+            allUsers.Text=L("为所有用户安装（需要管理员权限）","Install for all users (administrator required)");
+            allUsers.SetBounds(0,S(187),S(468),S(30));
+            allUsers.Checked=machine;
             var label=new Label{Text=L("安装位置","Install location"),ForeColor=muted};
-            label.SetBounds(0,S(49),S(300),S(24));
+            label.SetBounds(0,S(115),S(300),S(24));
             path.AccessibleName=label.Text;
             path.Text=Setup.DefaultPath(machine);
-            path.SetBounds(0,S(80),S(368),S(30));
+            path.SetBounds(0,S(146),S(368),S(30));
             browse.Text=L("浏览…","Browse…");
-            browse.SetBounds(S(378),S(77),S(90),S(32));
+            browse.SetBounds(S(378),S(143),S(90),S(32));
             browse.FlatStyle=FlatStyle.Flat;
             browse.FlatAppearance.BorderColor=Color.Gainsboro;
             browse.Click+=delegate {
                 using(var pick=new FolderBrowserDialog{SelectedPath=path.Text,Description=label.Text})
                     if(pick.ShowDialog(this)==DialogResult.OK)path.Text=pick.SelectedPath;
             };
-            global.CheckedChanged+=delegate {path.Text=Setup.DefaultPath(global.Checked);};
-            choices.Controls.AddRange(new Control[]{user,global,label,path,browse});
+            label.Visible=path.Visible=browse.Visible=allUsers.Visible=false;
+            allUsers.CheckedChanged+=delegate {
+                if(path.Text==Setup.DefaultPath(!allUsers.Checked))
+                    path.Text=Setup.DefaultPath(allUsers.Checked);
+            };
+            custom.CheckedChanged+=delegate {
+                bool show=custom.Checked;
+                SuspendLayout();
+                choices.Height=S(show?220:108);
+                label.Visible=path.Visible=browse.Visible=allUsers.Visible=show;
+                ClientSize=new Size(S(536),S(show?502:390));
+                primary.Top=secondary.Top=ClientSize.Height-S(59);
+                ResumeLayout();
+                Invalidate();
+            };
+            choices.Controls.AddRange(new Control[]{user,global,custom,label,path,browse,allUsers});
             Controls.Add(choices);
         }
         AcceptButton=primary; CancelButton=secondary;
@@ -288,8 +307,8 @@ internal sealed class Wizard : Form
             return;
         }
         if(busy)return;
-        bool machine=global.Checked;
-        var directory=path.Text;
+        bool machine=global.Checked || (custom.Checked && allUsers.Checked);
+        var directory=custom.Checked?path.Text:Setup.DefaultPath(machine);
         if(!uninstall)
         {
             try
