@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.1.5 · 2026-12-16
+
+- Restore the full flat Windows 11 Explorer preset list and original classic menu grouping.
+
 ## 0.1.4 · 2026-12-16
 
 - Decouple optional Explorer registration from application startup and include the x64 CRT required by Ghostscript.

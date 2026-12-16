@@ -30,8 +30,7 @@ static fs::path home(){
     fs::path path(dir);CoTaskMemFree(dir);
     return path/L"weskongxing"/L"FileConverter";
 }
-constexpr UINT menuRows=10;
-struct Entry{wstring name;bool enabled;bool more=false;};
+struct Entry{wstring name;bool enabled;};
 static vector<wstring> paths(IShellItemArray* items){
     vector<wstring> files;
     DWORD n=0;
@@ -115,46 +114,10 @@ struct Enumerator final:RuntimeClass<Classic,IEnumExplorerCommand>{
         auto copy=Make<Enumerator>();copy->commands=commands;copy->pos=pos;return copy.CopyTo(out);
     }
 };
-struct MenuRow{
-    wstring label;
-    UINT id;
-    bool enabled;
-    vector<MenuRow> children;
-};
-static HMENU buildMenu(const vector<MenuRow>& rows){
-    auto top=CreatePopupMenu(),page=top;
-    for(size_t i=0;i<rows.size();i++){
-        if(GetMenuItemCount(page)==menuRows-1 && i+1<rows.size()){
-            auto next=CreatePopupMenu();
-            AppendMenuW(page,MF_POPUP,(UINT_PTR)next,L"更多预设");
-            page=next;
-        }
-        auto& row=rows[i];
-        if(row.children.empty())
-            AppendMenuW(page,MF_STRING|(row.enabled?0:MF_GRAYED),row.id,row.label.c_str());
-        else AppendMenuW(page,MF_POPUP,(UINT_PTR)buildMenu(row.children),row.label.c_str());
-    }
-    return top;
-}
-// Hosts that invoke the overflow command instead of expanding it get a native popup.
-static HRESULT showRemaining(const vector<Entry>& entries,const vector<wstring>& files){
-    POINT pt{};
-    if(entries.empty()||!GetCursorPos(&pt))return E_FAIL;
-    vector<MenuRow> rows;
-    for(auto& e:entries)rows.push_back({e.name.empty()?L"配置转换预设…":e.name,UINT(rows.size()+1),e.enabled,{}});
-    HWND owner=CreateWindowExW(WS_EX_TOOLWINDOW,L"STATIC",L"",WS_POPUP,0,0,0,0,nullptr,nullptr,module,nullptr);
-    if(!owner)return E_FAIL;
-    auto menu=buildMenu(rows);
-    SetForegroundWindow(owner);
-    UINT id=TrackPopupMenuEx(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,pt.x,pt.y,owner,nullptr);
-    DestroyMenu(menu);
-    DestroyWindow(owner);
-    return id && id<=entries.size() && entries[id-1].enabled?launch(entries[id-1].name,files):S_OK;
-}
 struct Command final:RuntimeClass<Classic,IExplorerCommand>{
     bool root=true;Entry entry{L"",true};vector<Entry> menu;
     HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*,PWSTR* out)override{
-        wstring label=root?L"File Converter":entry.more?L"更多预设":entry.name.empty()?L"配置转换预设…":entry.name;
+        wstring label=root?L"File Converter":entry.name.empty()?L"配置转换预设…":entry.name;
         for(size_t p=0;(p=label.find(L'/',p))!=wstring::npos;p+=3)label.replace(p,1,L" › ");
         return SHStrDupW(label.c_str(),out);
     }
@@ -165,29 +128,18 @@ struct Command final:RuntimeClass<Classic,IExplorerCommand>{
     HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*,PWSTR* out)override{*out=nullptr;return E_NOTIMPL;}
     HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID* g)override{*g=root?modern:GUID_NULL;return S_OK;}
     HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* items,BOOL,EXPCMDSTATE* state)override{
-        if(root){menu=options(paths(items));
-            *state=menu.empty()?ECS_HIDDEN:ECS_ENABLED;}
+        if(root){menu=options(paths(items));*state=menu.empty()?ECS_HIDDEN:ECS_ENABLED;}
         else *state=entry.enabled?ECS_ENABLED:ECS_DISABLED;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* items,IBindCtx*)override{
-        if(root||!entry.enabled)return E_FAIL;return entry.more?showRemaining(menu,paths(items)):launch(entry.name,paths(items));
+        if(root||!entry.enabled)return E_FAIL;return launch(entry.name,paths(items));
     }
-    HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags)override{*flags=(root||entry.more)?ECF_HASSUBCOMMANDS:ECF_DEFAULT;return S_OK;}
+    HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags)override{*flags=root?ECF_HASSUBCOMMANDS:ECF_DEFAULT;return S_OK;}
     HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out)override{
-        *out=nullptr;if(!root&&!entry.more)return E_NOTIMPL;
+        *out=nullptr;if(!root)return E_NOTIMPL;
         auto list=Make<Enumerator>();
-        for(size_t i=0;i<menu.size();i++){
-            auto c=Make<Command>();c->root=false;
-            if(i==menuRows-1 && menu.size()>menuRows){
-                c->entry={L"",true,true};
-                c->menu.assign(menu.begin()+i,menu.end());
-                list->commands.push_back(c);
-                break;
-            }
-            c->entry=menu[i];
-            list->commands.push_back(c);
-        }
+        for(auto& e:menu){auto c=Make<Command>();c->root=false;c->entry=e;list->commands.push_back(c);}
         return list.CopyTo(out);
     }
 };
@@ -200,25 +152,18 @@ struct Legacy final:RuntimeClass<Classic,IShellExtInit,IContextMenu>{
     }
     HRESULT STDMETHODCALLTYPE QueryContextMenu(HMENU parent,UINT index,UINT first,UINT last,UINT flags)override{
         if((flags&CMF_DEFAULTONLY)||entries.empty())return S_OK;
-        vector<MenuRow> rows;
+        HMENU top=CreatePopupMenu();map<wstring,HMENU> folders;
         UINT count=0;
         for(auto& e:entries){
             if(first+count>last)break;
-            auto target=&rows;
-            size_t start=0,slash;
+            HMENU target=top;size_t start=0,slash;
             while((slash=e.name.find(L'/',start))!=wstring::npos){
-                auto folder=e.name.substr(start,slash-start);
-                auto it=find_if(target->begin(),target->end(),[&](auto& r){return !r.children.empty()&&r.label==folder;});
-                if(it==target->end()){
-                    target->push_back({folder,0,true,{}});
-                    it=target->end()-1;
-                }
-                target=&it->children;
-                start=slash+1;
+                auto& sub=folders[e.name.substr(0,slash)];
+                if(!sub){sub=CreatePopupMenu();AppendMenuW(target,MF_POPUP,(UINT_PTR)sub,e.name.substr(start,slash-start).c_str());}
+                target=sub;start=slash+1;
             }
-            target->push_back({e.name.empty()?L"配置转换预设…":e.name.substr(start),first+count++,e.enabled,{}});
+            AppendMenuW(target,MF_STRING|(e.enabled?0:MF_GRAYED),first+count++,e.name.empty()?L"配置转换预设…":e.name.substr(start).c_str());
         }
-        auto top=buildMenu(rows);
         bool original=RegGetValueW(HKEY_CURRENT_USER,L"Software\\FileConverter",L"Path",RRF_RT_REG_SZ,nullptr,nullptr,nullptr)==ERROR_SUCCESS;
         InsertMenuW(parent,index,MF_BYPOSITION|MF_POPUP,(UINT_PTR)top,original?L"File Converter (WinUI 3)":L"File Converter");
         return MAKE_HRESULT(SEVERITY_SUCCESS,0,count);
