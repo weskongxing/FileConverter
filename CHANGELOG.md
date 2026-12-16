@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.1.2 · 2026-12-16
+
+- Limit Explorer menus to ten rows with native classic scrolling and a scrollable preset chooser on Windows 11.
+
 ## 0.1.1 · 2026-12-16
 
 - Apply the app accent to controls, use monochrome interface icons and move pane navigation to the title bar.

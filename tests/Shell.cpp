@@ -28,16 +28,16 @@ int wmain(int argc,wchar_t**argv)
     assert(state==ECS_ENABLED);
     ComPtr<IEnumExplorerCommand> enumerator;
     OK(cmd->EnumSubCommands(&enumerator));
-    int count=0;bool png=false;
+    int count=0;bool more=false;
     for(;;){
         ComPtr<IExplorerCommand> sub;
         if(enumerator->Next(1,&sub,nullptr)!=S_OK)break;
         LPWSTR text=nullptr;OK(sub->GetTitle(files.Get(),&text));
-        if(!wcscmp(text,L"To Jpg"))png=true;
+        if(!wcscmp(text,L"\u66f4\u591a\u9884\u8bbe\u2026"))more=true;
         assert(!wcschr(text,L'/'));
         CoTaskMemFree(text);count++;
     }
-    assert(count>1&&png);printf("PASS modern menu: %d entries\n",count);
+    assert(count==10&&more);printf("PASS modern menu: %d entries\n",count);
     OK(CLSIDFromString(L"{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}",&id));
     fc.Reset();OK(factory(id,IID_PPV_ARGS(&fc)));
     ComPtr<IShellExtInit> init;
@@ -49,6 +49,11 @@ int wmain(int argc,wchar_t**argv)
     OK(init.As(&classic));
     auto menu=CreatePopupMenu();
     auto used=classic->QueryContextMenu(menu,0,1,10000,CMF_NORMAL);
-    assert(GetMenuItemCount(menu)==1 && HRESULT_CODE(used)==count);
+    assert(GetMenuItemCount(menu)==1 && HRESULT_CODE(used)>count);
+    MENUINFO info{sizeof(info)};
+    info.fMask=MIM_MAXHEIGHT;
+    assert(GetMenuInfo(GetSubMenu(menu,0),&info));
+    assert(info.cyMax==10*GetSystemMetrics(SM_CYMENU));
+    count=HRESULT_CODE(used);
     DestroyMenu(menu);printf("PASS classic menu: %d entries\n",count);
 }

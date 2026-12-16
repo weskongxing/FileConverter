@@ -30,7 +30,8 @@ static fs::path home(){
     fs::path path(dir);CoTaskMemFree(dir);
     return path/L"weskongxing"/L"FileConverter";
 }
-struct Entry{wstring name;bool enabled;};
+constexpr UINT menuRows=10;
+struct Entry{wstring name;bool enabled;bool more=false;};
 static vector<wstring> paths(IShellItemArray* items){
     vector<wstring> files;
     DWORD n=0;
@@ -75,13 +76,14 @@ static vector<Entry> options(const vector<wstring>& files){
     if(!result.empty())result.push_back({L"",true});
     return result;
 }
-static HRESULT launch(const wstring& name,const vector<wstring>& files){
+static HRESULT launch(const wstring& name,const vector<wstring>& files,bool more=false){
     auto exe=folder()/L"FileConverter.exe";
     wstring cmd=L"\""+exe.wstring()+L"\" ";
-    if(name.empty())cmd+=L"--settings";
+    if(!more&&name.empty())cmd+=L"--settings";
     else {
         if(files.empty())return E_INVALIDARG;
-        cmd+=L"--conversion-preset \""+name+L"\"";
+        if(more)cmd+=L"--choose-preset";
+        else cmd+=L"--conversion-preset \""+name+L"\"";
         auto prefix=cmd;
         for(auto& path:files)cmd+=L" \""+path+L"\"";
         if(cmd.size()>=8000){
@@ -117,7 +119,7 @@ struct Enumerator final:RuntimeClass<Classic,IEnumExplorerCommand>{
 struct Command final:RuntimeClass<Classic,IExplorerCommand>{
     bool root=true;Entry entry{L"",true};vector<Entry> menu;
     HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*,PWSTR* out)override{
-        wstring label=root?L"File Converter":entry.name.empty()?L"配置转换预设…":entry.name;
+        wstring label=root?L"File Converter":entry.more?L"更多预设…":entry.name.empty()?L"配置转换预设…":entry.name;
         for(size_t p=0;(p=label.find(L'/',p))!=wstring::npos;p+=3)label.replace(p,1,L" › ");
         return SHStrDupW(label.c_str(),out);
     }
@@ -128,12 +130,17 @@ struct Command final:RuntimeClass<Classic,IExplorerCommand>{
     HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*,PWSTR* out)override{*out=nullptr;return E_NOTIMPL;}
     HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID* g)override{*g=root?modern:GUID_NULL;return S_OK;}
     HRESULT STDMETHODCALLTYPE GetState(IShellItemArray* items,BOOL,EXPCMDSTATE* state)override{
-        if(root){menu=options(paths(items));*state=menu.empty()?ECS_HIDDEN:ECS_ENABLED;}
+        if(root){menu=options(paths(items));
+            if(menu.size()>menuRows){
+                menu.resize(menuRows);
+                menu.back()={L"",true,true};
+            }
+            *state=menu.empty()?ECS_HIDDEN:ECS_ENABLED;}
         else *state=entry.enabled?ECS_ENABLED:ECS_DISABLED;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* items,IBindCtx*)override{
-        if(root||!entry.enabled)return E_FAIL;return launch(entry.name,paths(items));
+        if(root||!entry.enabled)return E_FAIL;return launch(entry.name,paths(items),entry.more);
     }
     HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags)override{*flags=root?ECF_HASSUBCOMMANDS:ECF_DEFAULT;return S_OK;}
     HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out)override{
@@ -164,6 +171,10 @@ struct Legacy final:RuntimeClass<Classic,IShellExtInit,IContextMenu>{
             }
             AppendMenuW(target,MF_STRING|(e.enabled?0:MF_GRAYED),first+count++,e.name.empty()?L"配置转换预设…":e.name.substr(start).c_str());
         }
+        MENUINFO info{sizeof(info)};
+        info.fMask=MIM_MAXHEIGHT|MIM_APPLYTOSUBMENUS;
+        info.cyMax=menuRows*GetSystemMetrics(SM_CYMENU);
+        SetMenuInfo(top,&info);
         bool original=RegGetValueW(HKEY_CURRENT_USER,L"Software\\FileConverter",L"Path",RRF_RT_REG_SZ,nullptr,nullptr,nullptr)==ERROR_SUCCESS;
         InsertMenuW(parent,index,MF_BYPOSITION|MF_POPUP,(UINT_PTR)top,original?L"File Converter (WinUI 3)":L"File Converter");
         return MAKE_HRESULT(SEVERITY_SUCCESS,0,count);

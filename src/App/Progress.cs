@@ -159,7 +159,7 @@ public sealed partial class App
     }
     void FinishIfIdle()
     {
-        if(Running || main?.AppWindow.IsVisible==true || monitor?.AppWindow.IsVisible==true)return;
+        if(choosers.Count>0 || Running || main?.AppWindow.IsVisible==true || monitor?.AppWindow.IsVisible==true)return;
         RecordFinished();
         quitting=true;tray?.Dispose();Exit();
     }

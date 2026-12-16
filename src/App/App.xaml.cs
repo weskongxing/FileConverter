@@ -43,7 +43,7 @@ public sealed partial class App : Application
     bool background,asking,quitting,active;
     DateTime? doneAt;
     string error;
-    record Request(Guid Id,string Preset,string[] Files,bool Settings,bool Version);
+    record Request(Guid Id,string Preset,string[] Files,bool Settings,bool Version,bool Choose=false);
     record Batch(string Title,Work[] Items);
     public App(){
         InitializeComponent();
@@ -57,9 +57,10 @@ public sealed partial class App : Application
     {
         var args=Environment.GetCommandLineArgs();
         var files=new List<string>();
-        string name=null;bool settings=false,version=false;
+        string name=null;bool settings=false,version=false,choose=false;
         for(int i=1;i<args.Length;i++)
             switch(args[i]){
+                case "--choose-preset":choose=true;break;
                 case "--settings":settings=true;break;
                 case "--version":version=true;break;
                 case "--verbose":break;
@@ -73,7 +74,7 @@ public sealed partial class App : Application
                     break;
                 default:if(!args[i].StartsWith("--"))files.Add(args[i]);break;
             }
-        return new(Guid.NewGuid(),name,files.Select(Path.GetFullPath).ToArray(),settings,version);
+        return new(Guid.NewGuid(),name,files.Select(Path.GetFullPath).ToArray(),settings,version,choose);
     }
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
@@ -148,9 +149,42 @@ public sealed partial class App : Application
         }
     }
 
+    readonly HashSet<Window> choosers=new();
+    void ChoosePreset(string[] files)
+    {
+        var types=files.Select(Extension).Distinct().ToArray();
+        var rows=Column(0);
+        var scroll=Scroll(rows);
+        scroll.MaxHeight=400;
+        scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
+        var body=new Grid{Margin=new Thickness(12)};
+        body.RowDefinitions.Add(new());
+        body.RowDefinitions.Add(new(){Height=GridLength.Auto});
+        body.Children.Add(scroll);
+        var window=Frame(L("更多预设","More presets"),440,540,body);
+        choosers.Add(window);
+        window.Closed+=(_,_)=>{choosers.Remove(window);FinishIfIdle();};
+        foreach(var preset in cfg.ConversionPresets.Where(p=>types.Any(p.InputTypes.Contains))){
+            var item=Button(preset.FullName.Replace("/"," › "),()=>{
+                Submit(preset,files);
+                window.Close();
+            });
+            item.Height=40;
+            item.IsEnabled=types.All(preset.InputTypes.Contains);
+            item.HorizontalAlignment=HorizontalAlignment.Stretch;
+            item.HorizontalContentAlignment=HorizontalAlignment.Left;
+            item.Style=(Style)Current.Resources["SubtleButtonStyle"];
+            ToolTipService.SetToolTip(item,preset.FullName);
+            rows.Children.Add(item);
+        }
+        var settings=Button(L("配置转换预设…","Configure presets…"),()=>{OpenMain(2);window.Close();});
+        Grid.SetRow(settings,1);body.Children.Add(settings);
+        window.Activate();
+    }
     void Handle(Request r)
     {
         if(!seen.Add(r.Id))return;
+        if(r.Choose && r.Files.Length>0){ChoosePreset(r.Files);return;}
         if(r.Preset==null && r.Files.Length==0 && !r.Settings && !r.Version && main!=null){
             main.AppWindow.Show();main.Activate();return;
         }
