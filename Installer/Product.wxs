@@ -1,6 +1,6 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
- <Package Name="File Converter" Manufacturer="weskongxing" Version="0.1.7" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
-  <MajorUpgrade DowngradeErrorMessage="A newer version of File Converter is installed."/>
+ <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="0.1.8" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
+  <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of File Converter is installed."/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
   <StandardDirectory Id="LocalAppDataFolder">
    <Directory Id="Developer" Name="weskongxing">
@@ -28,8 +28,12 @@
     ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$ErrorActionPreference='Stop'; if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt '22000') { exit 0 }; $root=(Get-Location).Path; try { if (Test-Path -LiteralPath '.\DeveloperIdentity\AppxManifest.xml') { Add-AppxPackage -Register (Join-Path $root 'DeveloperIdentity\AppxManifest.xml') -ExternalLocation $root } else { Add-AppxPackage -Path (Join-Path $root 'Identity.msix') -ExternalLocation $root } } catch { $_ | Out-String | Set-Content -Encoding UTF8 (Join-Path $env:TEMP 'FileConverter-Registration.log'); exit 1 }&quot;"/>
   <CustomAction Id="RemoveIdentity" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="yes" Return="check"
     ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$ErrorActionPreference='Stop'; Get-AppxPackage -Name weskongxing.FileConverter | Where-Object { $_.Publisher -eq 'CN=weskongxing.FileConverter' } | Remove-AppxPackage&quot;"/>
+  <!-- Optional per-file WOF compression, limited to large read-only application binaries. -->
+  <CustomAction Id="CompactBinaries" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="yes" Return="ignore"
+    ExeCommand="&quot;[System64Folder]compact.exe&quot; /C /EXE:LZX /I /Q ffmpeg.exe Magick.Native-Q16-x64.dll gsdll64.dll Microsoft.ui.xaml.dll Microsoft.UI.Xaml.Controls.dll WinUIEdit.dll ExcelApi.dll WordApi.dll $(var.AppPri) Microsoft.UI.Xaml.Controls.pri"/>
   <InstallExecuteSequence>
-   <Custom Action="AddIdentity" After="InstallFiles" Condition="NOT REMOVE AND NOT FC_CLASSIC_ONLY"/>
+   <Custom Action="CompactBinaries" After="InstallFiles" Condition="NOT REMOVE AND NOT Installed"/>
+   <Custom Action="AddIdentity" After="CompactBinaries" Condition="NOT REMOVE AND NOT FC_CLASSIC_ONLY"/>
    <Custom Action="RemoveIdentity" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/>
   </InstallExecuteSequence>
  </Package>

@@ -1,14 +1,15 @@
-param([switch]$ClassicOnly)
+param([switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu)
 $ErrorActionPreference='Stop'
 $version=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Version
-$setup=(Resolve-Path "Installer/bin/FileConverter-$($version -replace '\.0$','')-Setup-x64.exe").Path
+$release=$version -replace '\.0$',''
 $root=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverterApp'
 $config=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverter'
 $menu='HKCU:\Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter'
 $shortcut="$env:APPDATA\Microsoft\Windows\Start Menu\Programs\File Converter (WinUI 3).lnk"
 $package='weskongxing.FileConverter'
 if((Get-AppxPackage -Name $package) -or ((Test-Path $root) -and (Get-ChildItem -LiteralPath $root -Force -Recurse -File)) -or (Test-Path -LiteralPath $menu) -or (Test-Path $shortcut)){throw 'An existing installation was detected. Use a clean test account.'}
-function Invoke-TestInstaller([string]$mode){
+function Invoke-TestInstaller([string]$mode,[string]$variant){
+ $setup=(Resolve-Path "Installer/bin/FileConverter-$release-$variant-Setup-x64.exe").Path
  $options='/quiet'
  if($ClassicOnly){$options+=' /classic-only'}
  if($mode -eq 'x'){$options+=' /uninstall'}
@@ -19,18 +20,38 @@ function Invoke-TestInstaller([string]$mode){
 $before=@(Get-ChildItem $config -File -ErrorAction SilentlyContinue | Get-FileHash)
 $installed=$false
 try{
- Invoke-TestInstaller 'i'
- $installed=$true
- if(!(Test-Path "$root\FileConverter.exe")){throw "Missing executable"}
- if(!(Test-Path -LiteralPath $menu)){throw "Missing classic handler"}
- if(!$ClassicOnly -and [Environment]::OSVersion.Version.Build -ge 22000 -and !(Get-AppxPackage -Name $package)){throw "Missing modern identity"}
- if($ClassicOnly -and (Get-AppxPackage -Name $package)){throw 'Unexpected registration'}
- foreach($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){
-   if(!(Test-Path "$root/$dll")){throw "Missing $dll"}
+ $variants=@($Edition)
+ if($SwitchEdition){$variants+=@('Lite','Full') | Where-Object {$_ -ne $Edition};$variants+=$Edition}
+ foreach($variant in $variants){
+  Invoke-TestInstaller 'i' $variant
+  $installed=$variant
+  foreach($component in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll'){
+     if((Test-Path "$root/$component") -ne ($variant -eq 'Full')){throw "Wrong runtime in $variant ($component)"}
+  }
+  if((Test-Path "$root/FileConverter.App.exe") -ne ($variant -eq 'Lite')){throw 'Incorrect launcher'}
+  $pri=if($variant -eq 'Lite'){'FileConverter.App.pri'}else{'FileConverter.pri'}
+  if(!(Test-Path "$root/$pri")){throw "Missing resource index $pri"}
+  $files=Get-ChildItem $root -File -Recurse
+  "$variant files=$($files.Count) bytes=$(($files | Measure-Object Length -Sum).Sum)"
+  & "$env:windir/System32/compact.exe" /Q "/S:$root" | Select-Object -Last 5
+  $launch=Start-Process -FilePath "$root/FileConverter.exe" -ArgumentList '--version' -WindowStyle Hidden -PassThru -Wait
+  if($launch.ExitCode){throw "$variant installed entry point returned $($launch.ExitCode)"}
+
+  if(!(Test-Path "$root\FileConverter.exe")){throw "Missing executable"}
+  if(!(Test-Path -LiteralPath $menu)){throw "Missing classic handler"}
+  if(!$ClassicOnly -and [Environment]::OSVersion.Version.Build -ge 22000 -and !(Get-AppxPackage -Name $package)){throw "Missing modern identity"}
+  if($ClassicOnly -and (Get-AppxPackage -Name $package)){throw 'Unexpected registration'}
+  foreach($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){
+    if(!(Test-Path "$root/$dll")){throw "Missing $dll"}
+  }
+  if($TestMenu){
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/Compact.ps1" -Exe "$root\FileConverter.exe"
+    if($LASTEXITCODE){throw "$variant installed menu failed"}
+  }
+  "PASS installation $variant classicOnly=$ClassicOnly"
  }
- "PASS installation classicOnly=$ClassicOnly"
 }finally{
- if($installed){Invoke-TestInstaller 'x'}
+ if($installed){Invoke-TestInstaller 'x' $installed}
  "Remaining appx: "+[bool](Get-AppxPackage -Name $package)
  "Remaining classic: "+(Test-Path -LiteralPath $menu)
  "Remaining executable: "+(Test-Path "$root\FileConverter.exe")

@@ -78,6 +78,13 @@ public sealed partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Release the Lite launcher as soon as the managed application is running.
+        if(Guid.TryParseExact(Environment.GetEnvironmentVariable("FC_LAUNCH_ID"),"N",out var launchId)){
+            Environment.SetEnvironmentVariable("FC_LAUNCH_ID",null);
+            Environment.SetEnvironmentVariable("DOTNET_DISABLE_GUI_ERRORS",null);
+            if(EventWaitHandle.TryOpenExisting(@"Local\FileConverter-"+launchId.ToString("N"),out var ready))
+                using(ready)ready.Set();
+        }
         var argv=Environment.GetCommandLineArgs();
         if(argv.Length==2 && argv[1]=="--version"){
             Console.WriteLine(typeof(App).Assembly.GetName().Version);Exit();return;

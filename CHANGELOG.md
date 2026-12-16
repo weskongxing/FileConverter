@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.1.8 · 2026-12-16
+
+- Offer Lite and Full x64 installers with in-place edition switching.
+- Prompt for the official .NET 10 x64 Runtime download when the Lite apphost cannot start, including Explorer requests.
+- Trim the private runtime and WinUI projections, and apply optional Windows compression to selected installed binaries.
+
 ## 0.1.7 · 2026-12-16
 
 - Keep the tray icon throughout the application lifetime and simplify the progress close prompt.

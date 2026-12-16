@@ -1,4 +1,4 @@
-﻿param([string]$Exe=(Resolve-Path Installer/bin/app/FileConverter.exe).Path)
+﻿param([string]$Exe=(Resolve-Path Installer/bin/appFull/FileConverter.exe).Path)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -11,6 +11,13 @@ $shell=Join-Path (Split-Path $Exe) 'FileConverterShell.dll'
 if($LASTEXITCODE){throw 'Shell test compilation failed'}
 $proc=Start-Process -WindowStyle Hidden -FilePath $Exe -ArgumentList '--settings' -PassThru
 try{
+    $child=Join-Path (Split-Path $Exe) 'FileConverter.App.exe'
+    if((Test-Path $child) -and $Exe -ne $child){
+        if(!$proc.WaitForExit(15000) -or $proc.ExitCode){throw 'Lite launcher failed'}
+        $started=$proc.StartTime
+        $proc=Get-Process -Name FileConverter.App|Where-Object {$_.Path -eq $child -and $_.StartTime -ge $started}|Select-Object -First 1
+        if(!$proc){throw 'No Lite application window'}
+    }
     Start-Sleep 4
     $proc.Refresh()
     $handle=$proc.MainWindowHandle
@@ -27,8 +34,14 @@ try{
     if(!([IO.File]::ReadAllText("$env:FC_TEST_HOME/Settings.user.xml").Contains('<CompactMenu>true</CompactMenu>'))){throw 'Toggle was not saved'}
     & "$PSScriptRoot/bin/ShellTest.exe" $shell $source invoke
     if($LASTEXITCODE){throw 'Compact menu failed'}
-    Start-Sleep 3
-    if(!(Get-Elements|Where-Object {$_.Current.Name -eq '菜单 sample.png'})){throw 'More did not import the PNG'}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    do{
+        Start-Sleep -Milliseconds 200
+        if($proc.HasExited){throw "App exited before import $($proc.ExitCode)"}
+        $imported=Get-Elements|Where-Object {$_.Current.Name -eq '菜单 sample.png'}
+    }while(!$imported -and $clock.ElapsedMilliseconds -lt 15000)
+    if(!$imported){throw 'More did not import the PNG'}
+    "Import observed after $($clock.ElapsedMilliseconds) ms"
     if(Test-Path "$env:FC_TEST_HOME/History.json"){throw 'Unexpected conversion'}
     'PASS More imported selection into existing window'
 }finally{

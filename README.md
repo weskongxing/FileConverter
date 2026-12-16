@@ -4,6 +4,14 @@
 
 本项目从 0.1.0 开始独立编号。早期 2.2.x 测试安装包的版本号较高，安装程序会阻止直接降级。可使用独立解压目录运行，先退出先前启动的同身份实例。保留 2.2.x 的用户配置和原有预设。
 
+## 安装版本
+
+两版均支持 Windows 10 / 11 x64，共用配置、预设、历史和安装目录。请先退出应用，再安装所选版本。可同版本互换，后安装的版本替换前一版。
+
+- **Lite** 使用系统的 Microsoft.NETCore.App 10.0 x64，不捆绑 .NET 10。请使用快捷方式、右键菜单或 FileConverter.exe 启动。若找不到兼容运行时，点击“确定”会在默认浏览器打开[微软 .NET 10 x64 运行时直链](https://aka.ms/dotnet/10.0/dotnet-runtime-win-x64.exe)。运行下载的安装程序后重新打开应用。点击“取消”直接退出。
+- **Full** 带有应用专用的 .NET 10 x64 运行时，可离线使用。运行时随应用一起升级或移除。
+- 两版均包含 WinUI 和转换引擎，安装时仅对指定应用文件尝试 NTFS 压缩。文件系统不支持时仍可安装。Office 文件转换仍需本机安装相应 Office 应用。
+
 ## 右键菜单
 
 Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显示位置由资源管理器控制。经典菜单保留预设分组。
@@ -14,7 +22,7 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 0.1.4 起，MSI 安装主程序时无需启动 WinUI 窗口。开发包在 Windows 11 环境尝试注册现代菜单，失败时仍会安装经典菜单。可在设置中查看注册提示并重试。安装程序不会自动启用开发者模式。
 
-0.1.7 起直接运行 `FileConverter-0.1.7-Setup-x64.exe`。单文件 EXE 内嵌已签名的 MSI，调用 Windows Installer 完成当前用户安装，退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
+运行 `FileConverter-0.1.8-Lite-Setup-x64.exe` 或 `FileConverter-0.1.8-Full-Setup-x64.exe`。单文件 EXE 内嵌已签名的 MSI，调用 Windows Installer 完成当前用户安装，退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
 
 ## 输出和历史
 
@@ -47,14 +55,17 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 ```powershell
 dotnet build FileConverter.sln -c Release
 dotnet run --project tests -c Release
-./Installer/Pack.ps1
+./Installer/Pack.ps1 -Edition Full
+./Installer/Pack.ps1 -Edition Lite
 ./tests/Shell.cmd
-powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bin/app/FileConverter.exe).Path
+powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bin/appFull/FileConverter.exe).Path
 ```
 
-运行 `tests/Cancel.ps1` 可在隔离配置中自动生成约 829 MB 的临时视频，测试取消响应并检查源文件。若旧程序正在使用默认构建目录，可用 `./Installer/Pack.ps1 -PayloadName app-017` 单独打包，窗口测试对应传入 `-Exe (Resolve-Path Installer/bin/app-017/FileConverter.exe).Path`。
+运行 `tests/Cancel.ps1` 可在隔离配置中自动生成约 829 MB 的临时视频，测试取消响应并检查源文件。若旧程序正在使用默认构建目录，可用 `./Installer/Pack.ps1 -PayloadName app-018` 单独打包，窗口测试对应传入 `-Exe (Resolve-Path Installer/bin/app-018Full/FileConverter.exe).Path`。
 
-在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1` 会通过 EXE 实际安装并卸载应用。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。
+使用默认路径构建两版后，运行 `powershell.exe -NoProfile -File tests/Runtime.ps1 -Base "$pwd\Installer\bin\app"` 检查运行时来源及缺失提示。Lite 构建复用对应 Full 的两项 WinUI 投影，手工使用 `-SkipPublish` 时须确保两者来自同一份代码和依赖。
+
+在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1 -Edition Lite -SwitchEdition -TestMenu` 会通过 EXE 实际安装并卸载应用。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。
 
 ## 源码
 
