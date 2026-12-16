@@ -34,7 +34,7 @@ sealed class Tray: IDisposable
     readonly nint owned;
     Icon icon; readonly Hook hook;
     public bool Ready {get;}
-    public Tray(Window window,Action open,Action tasks,Action cancel)
+    public Tray(Window window,Action open,Action tasks,Action cancel,Func<bool> running)
     {
         var h=WindowNative.GetWindowHandle(window);
         var small=new nint[1];
@@ -48,11 +48,14 @@ sealed class Tray: IDisposable
             if(l==0x202)window.DispatcherQueue.TryEnqueue(()=>open());
             if(l==0x205){
                 var menu=CreatePopupMenu();
-                AppendMenuW(menu,0,1,App.L("显示转换进度","Show progress"));AppendMenuW(menu,0,2,App.L("历史任务","History"));AppendMenuW(menu,0,3,App.L("取消全部…","Cancel all…"));
+                var busy=running();
+                AppendMenuW(menu,0,1,busy?App.L("显示转换进度","Show progress"):App.L("显示窗口","Show window"));
+                AppendMenuW(menu,0,2,App.L("历史任务","History"));
+                if(busy)AppendMenuW(menu,0,3,App.L("取消全部…","Cancel all…"));
                 GetCursorPos(out var pt);SetForegroundWindow(hw);
                 int n=TrackPopupMenu(menu,0x102,pt.X,pt.Y,0,hw,0);
                 DestroyMenu(menu);
-                if(n!=0)window.DispatcherQueue.TryEnqueue(()=> (n==1?open:n==2?tasks:cancel)());
+                if(n!=0)window.DispatcherQueue.TryEnqueue(()=>{if(n==1)open();else if(n==2)tasks();else if(running())cancel();});
             }
             return 0;
         };

@@ -7,7 +7,8 @@ using Microsoft::WRL::ComPtr;
 #define OK(expr) do{auto hr=(expr);if(FAILED(hr)){printf("line %d: %lx\n",__LINE__,hr);return 1;}}while(0)
 int wmain(int argc,wchar_t**argv)
 {
-    if(argc!=3)return 2;
+    if(argc<3||argc>4)return 2;
+    bool compact=argc==4,more=false;
     OK(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED));
     HMODULE shell=LoadLibraryW(argv[1]);
     assert(shell);
@@ -37,10 +38,15 @@ int wmain(int argc,wchar_t**argv)
         assert(!(flags & ECF_HASSUBCOMMANDS));
         LPWSTR text=nullptr;OK(sub->GetTitle(files.Get(),&text));
         if(!wcscmp(text,L"To Jpg"))png=true;
+        if(!wcscmp(text,L"\u66f4\u591a") || !wcscmp(text,L"More")){
+            assert(count==12 && compact);
+            more=true;
+            if(!wcscmp(argv[3],L"invoke"))OK(sub->Invoke(files.Get(),nullptr));
+        }
         assert(!wcschr(text,L'/'));
         CoTaskMemFree(text);count++;
     }
-    assert(count>10&&png);printf("PASS modern menu: %d entries\n",count);
+    assert(compact?(more && count==13):(count>10 && png));printf("PASS modern menu: %d entries\n",count);
     OK(CLSIDFromString(L"{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}",&id));
     fc.Reset();OK(factory(id,IID_PPV_ARGS(&fc)));
     ComPtr<IShellExtInit> init;
@@ -53,5 +59,10 @@ int wmain(int argc,wchar_t**argv)
     auto menu=CreatePopupMenu();
     auto used=classic->QueryContextMenu(menu,0,1,10000,CMF_NORMAL);
     assert(GetMenuItemCount(menu)==1 && HRESULT_CODE(used)==count);
+    if(compact){
+        WCHAR title[32]{};
+        assert(GetMenuStringW(GetSubMenu(menu,0),13,title,32,MF_BYCOMMAND));
+        assert(!wcscmp(title,L"\u66f4\u591a") || !wcscmp(title,L"More"));
+    }
     DestroyMenu(menu);printf("PASS classic menu: %d entries\n",count);
 }

@@ -25,12 +25,13 @@ static fs::path folder(){
     return fs::path(name).parent_path();
 }
 static fs::path home(){
+    if(auto test=_wgetenv(L"FC_TEST_HOME");test && *test)return fs::path(test);
     PWSTR dir=nullptr;
     if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,KF_FLAG_DEFAULT,nullptr,&dir)))return {};
     fs::path path(dir);CoTaskMemFree(dir);
     return path/L"weskongxing"/L"FileConverter";
 }
-struct Entry{wstring name;bool enabled;};
+struct Entry{wstring name;bool enabled;bool importFiles=false;};
 static vector<wstring> paths(IShellItemArray* items){
     vector<wstring> files;
     DWORD n=0;
@@ -61,8 +62,13 @@ static vector<Entry> options(const vector<wstring>& files){
     if(!f.read((char*)data.data(),size))return {};
     vector<Entry> result;
     wistringstream input(data.substr(data[0]==0xfeff?1:0));wstring line;
+    wstring more;
     while(getline(input,line)){
         if(!line.empty()&&line.back()==L'\r')line.pop_back();
+        if(line==L"\tcompact-zh" || line==L"\tcompact-en"){
+            more=line==L"\tcompact-en"?L"More":L"更多";
+            continue;
+        }
         auto sep=line.find(L'\t');
         if(sep==wstring::npos)continue;
         auto name=line.substr(0,sep);
@@ -70,18 +76,23 @@ static vector<Entry> options(const vector<wstring>& files){
         auto list=L","+line.substr(sep+1)+L",";
         int hits=0;
         for(auto& ext:types)if(list.find(L","+ext+L",")!=wstring::npos)hits++;
+        if(hits && !more.empty() && result.size()==12){
+            result.push_back({more,true,true});
+            return result;
+        }
         if(hits)result.push_back({name,hits==(int)types.size()});
     }
-    if(!result.empty())result.push_back({L"",true});
+    if(!result.empty() && (more.empty() || result.size()<12))result.push_back({L"",true});
     return result;
 }
-static HRESULT launch(const wstring& name,const vector<wstring>& files){
+static HRESULT launch(const Entry& entry,const vector<wstring>& files){
+    const auto& name=entry.name;
     auto exe=folder()/L"FileConverter.exe";
     wstring cmd=L"\""+exe.wstring()+L"\" ";
     if(name.empty())cmd+=L"--settings";
     else {
         if(files.empty())return E_INVALIDARG;
-        cmd+=L"--conversion-preset \""+name+L"\"";
+        if(!entry.importFiles)cmd+=L"--conversion-preset \""+name+L"\"";
         auto prefix=cmd;
         for(auto& path:files)cmd+=L" \""+path+L"\"";
         if(cmd.size()>=8000){
@@ -133,7 +144,7 @@ struct Command final:RuntimeClass<Classic,IExplorerCommand>{
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Invoke(IShellItemArray* items,IBindCtx*)override{
-        if(root||!entry.enabled)return E_FAIL;return launch(entry.name,paths(items));
+        if(root||!entry.enabled)return E_FAIL;return launch(entry,paths(items));
     }
     HRESULT STDMETHODCALLTYPE GetFlags(EXPCMDFLAGS* flags)override{*flags=root?ECF_HASSUBCOMMANDS:ECF_DEFAULT;return S_OK;}
     HRESULT STDMETHODCALLTYPE EnumSubCommands(IEnumExplorerCommand** out)override{
@@ -171,7 +182,7 @@ struct Legacy final:RuntimeClass<Classic,IShellExtInit,IContextMenu>{
     HRESULT STDMETHODCALLTYPE InvokeCommand(CMINVOKECOMMANDINFO* info)override{
         auto i=LOWORD(info->lpVerb);
         if(HIWORD(info->lpVerb)||i>=entries.size()||!entries[i].enabled)return E_INVALIDARG;
-        return launch(entries[i].name,files);
+        return launch(entries[i],files);
     }
     HRESULT STDMETHODCALLTYPE GetCommandString(UINT_PTR,UINT,UINT*,LPSTR,UINT)override{return E_NOTIMPL;}
 };

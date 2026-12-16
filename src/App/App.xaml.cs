@@ -286,6 +286,7 @@ public sealed partial class App : Application
         if(index==4){OpenMain(0);page.DispatcherQueue.TryEnqueue(About);return;}
         var target=index==3?nav.FooterMenuItems[1]:nav.MenuItems[index];
         if(nav.SelectedItem==target)Render(index);else nav.SelectedItem=target;
+        EnsureTray(main);
         main.AppWindow.Show();main.Activate();
     }
     void Render(int index)

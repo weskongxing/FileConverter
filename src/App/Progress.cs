@@ -77,6 +77,16 @@ public sealed partial class App
             page.Children.Add(Card(Row(caption,Button(L("删除","Delete"),()=>RemoveHistory(new(){h.Id})))));
         }
     }
+    void EnsureTray(Window owner)
+    {
+        if(tray?.Ready==true)return;
+        tray?.Dispose();
+        tray=new Tray(owner,()=>{
+            if(Running || monitor?.AppWindow.IsVisible==true)ShowProgress();
+            else if(main!=null){main.AppWindow.Show();main.Activate();}
+            else OpenMain(0);
+        },()=>OpenMain(1),ConfirmExit,()=>Running);
+    }
     void ShowProgress()
     {
         if(monitor==null)
@@ -128,7 +138,7 @@ public sealed partial class App
                 });
             }
         }
-        if(active)tray??=new Tray(monitor,ShowProgress,()=>OpenMain(1),ConfirmExit);
+        EnsureTray(monitor);
         background=false;
         monitor.AppWindow.Show();monitor.Activate();
         if(!Running)UpdateRows();
@@ -174,7 +184,7 @@ public sealed partial class App
             if((DateTime.UtcNow-doneAt.Value).TotalSeconds<Math.Max(background?2:0,cfg.DurationBetweenEndOfConversionsAndApplicationExit))return;
             monitor.AppWindow.Hide();
         }
-        timer.Stop();tray?.Dispose();tray=null;background=false;FinishIfIdle();
+        timer.Stop();background=false;FinishIfIdle();
     }
     void FinishIfIdle()
     {
@@ -186,7 +196,7 @@ public sealed partial class App
     {
         if(Running)
         {
-            tray??=new Tray(monitor,ShowProgress,()=>OpenMain(1),ConfirmExit);
+            EnsureTray(monitor);
             if(!tray.Ready){
                 tray.Dispose();tray=null;
                 totals.Text=L("托盘图标无法创建，转换将在此窗口继续。","Tray unavailable. Conversion continues here.");
@@ -202,16 +212,13 @@ public sealed partial class App
         if(!Running||cfg.CloseMode=="Background"){HideProgress();return;}
         asking=true;
         try{
-            var groups=batches.Where(b=>b.Items.Any(w=>!w.Finished)).ToArray();
             var remember=new CheckBox{Content=L("以后关闭时转入后台","Always continue in background")};
-            var dialog=new ContentDialog{XamlRoot=progress.XamlRoot,Title=L("转换尚未完成","Conversion in progress"),Content=remember,PrimaryButtonText=L("后台继续","Continue in background"),CloseButtonText=L("返回","Back"),DefaultButton=ContentDialogButton.Primary};
-            if(groups.Length==1)dialog.SecondaryButtonText=L("取消本批次","Cancel batch");
+            var dialog=new ContentDialog{XamlRoot=progress.XamlRoot,Title=L("转换尚未完成","Conversion in progress"),Content=remember,PrimaryButtonText=L("后台隐藏","Hide in background"),CloseButtonText=L("取消","Cancel"),DefaultButton=ContentDialogButton.Primary};
             var result=await dialog.ShowAsync();
             if(result==ContentDialogResult.Primary){
                 if(remember.IsChecked==true){cfg.CloseMode="Background";SettingsService.Apply(cfg);}
                 HideProgress();
             }
-            if(result==ContentDialogResult.Secondary)foreach(var w in groups[0].Items)w.Cancel();
         }finally{asking=false;}
     }
     async void ConfirmExit()

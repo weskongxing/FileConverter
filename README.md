@@ -8,11 +8,13 @@
 
 Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显示位置由资源管理器控制。经典菜单保留预设分组。
 
+“设置 → 启动和行为 → 精简右键菜单”默认关闭。开启后，两种菜单按预设顺序保留最多 12 个适用预设。超过 12 个时，第 13 项为“更多”，点击会将选中的文件导入文件转换页，保留当前文件列表，等待手动开始转换。
+
 ### 安装诊断
 
 0.1.4 起，MSI 安装主程序时无需启动 WinUI 窗口。开发包在 Windows 11 环境尝试注册现代菜单，失败时仍会安装经典菜单。可在设置中查看注册提示并重试。安装程序不会自动启用开发者模式。
 
-将 Install-with-log.cmd 与 FileConverter-x64.msi 放在同一目录，双击脚本安装并在 %TEMP% 记录详细日志。仅需要经典菜单时可运行 msiexec /i FileConverter-x64.msi FC_CLASSIC_ONLY=1。现代菜单注册异常信息可能写入 %TEMP%\FileConverter-Registration.log。
+0.1.7 起直接运行 `FileConverter-0.1.7-Setup-x64.exe`。单文件 EXE 内嵌已签名的 MSI，调用 Windows Installer 完成当前用户安装，退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
 
 ## 输出和历史
 
@@ -28,13 +30,13 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 解压完整自包含目录，启动 FileConverter.exe。主页可添加不同格式的文件，按兼容预设分组转换。历史任务仅显示成功完成的转换，来自资源管理器的后续转换复用同一进度窗口。Office 转换需要对应的桌面应用。
 
-资源管理器集成需要安装 MSI。Windows 11 现代右键菜单可在首层或“应用扩展”中显示 File Converter。支持自定义菜单的系统可在“设置 → 个性化”中调整位置。开发包使用临时测试签名，Windows 11 开发身份注册需要开发者模式。无需为运行解压版导入证书。独立身份为 `weskongxing.FileConverter`，配置位于 `%LOCALAPPDATA%\weskongxing\FileConverter`。请勿将测试包作为正式版本发布。
+资源管理器集成需要运行 EXE 安装包。Windows 11 现代右键菜单可在首层或“应用扩展”中显示 File Converter。支持自定义菜单的系统可在“设置 → 个性化”中调整位置。开发包使用临时测试签名，Windows 11 开发身份注册需要开发者模式。无需为运行解压版导入证书。独立身份为 `weskongxing.FileConverter`，配置位于 `%LOCALAPPDATA%\weskongxing\FileConverter`。请勿将测试包作为正式版本发布。
 
 ## 分组与后台转换
 
 添加文件后，右上角可继续选择文件。使用组标题中的格式菜单可统一设置整组，单独修改文件格式时组标题会显示“自定义”。组参数作用于同一预设的文件，混用多个预设时先选择要调整的预设。文件行的“应用”仅修改该文件。移除操作仅影响待转换列表。
 
-设置更改后自动写入。降低并发数时，已开始的作业继续运行，队列按新上限补位。转换时可点击“后台运行”，左击托盘图标恢复进度，右击可打开历史任务或取消任务。所有窗口隐藏且任务结束后，应用按设置退出。
+设置更改后自动写入。降低并发数时，已开始的作业继续运行，队列按新上限补位。应用启动即显示托盘图标，直接从资源管理器转换时也会显示。左击可恢复窗口，右击可打开历史任务或在转换期间取消任务。关闭进度窗口时，“取消”仅关闭提示，“后台隐藏”会保留正在运行的任务。所有窗口隐藏且任务结束后，应用按设置退出。
 
 取消音视频转换时，程序会直接通知该任务的 FFmpeg 进程退出，并在清理临时文件后显示“已取消”。PDF 每批最多渲染 4 页，正在执行的原生读取可能需要等到批次结束。Office 自动化和已经开始提交结果的任务需要等待收尾。
 
@@ -50,9 +52,9 @@ dotnet run --project tests -c Release
 powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bin/app/FileConverter.exe).Path
 ```
 
-运行 `tests/Cancel.ps1` 可在隔离配置中自动生成约 829 MB 的临时视频，测试取消响应并检查源文件。若旧程序正在使用默认构建目录，可用 `./Installer/Pack.ps1 -PayloadName app-016` 单独打包，窗口测试对应传入 `-Exe (Resolve-Path Installer/bin/app-016/FileConverter.exe).Path`。
+运行 `tests/Cancel.ps1` 可在隔离配置中自动生成约 829 MB 的临时视频，测试取消响应并检查源文件。若旧程序正在使用默认构建目录，可用 `./Installer/Pack.ps1 -PayloadName app-017` 单独打包，窗口测试对应传入 `-Exe (Resolve-Path Installer/bin/app-017/FileConverter.exe).Path`。
 
-在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1` 会实际安装并卸载 MSI。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。
+在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1` 会通过 EXE 实际安装并卸载应用。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。
 
 ## 源码
 

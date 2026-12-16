@@ -1,6 +1,7 @@
 param([switch]$ClassicOnly)
 $ErrorActionPreference='Stop'
-$msi=(Resolve-Path Installer/bin/FileConverter-x64.msi).Path
+$version=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Version
+$setup=(Resolve-Path "Installer/bin/FileConverter-$($version -replace '\.0$','')-Setup-x64.exe").Path
 $root=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverterApp'
 $config=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverter'
 $menu='HKCU:\Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter'
@@ -8,11 +9,12 @@ $shortcut="$env:APPDATA\Microsoft\Windows\Start Menu\Programs\File Converter (Wi
 $package='weskongxing.FileConverter'
 if((Get-AppxPackage -Name $package) -or ((Test-Path $root) -and (Get-ChildItem -LiteralPath $root -Force -Recurse -File)) -or (Test-Path -LiteralPath $menu) -or (Test-Path $shortcut)){throw 'An existing installation was detected. Use a clean test account.'}
 function Invoke-TestInstaller([string]$mode){
- $extra=if($ClassicOnly -and $mode -eq "i"){" FC_CLASSIC_ONLY=1"}else{""}
- $log="$pwd\Installer\bin\test-$mode.log"
- $p=Start-Process -FilePath "$env:windir\System32\msiexec.exe" -WindowStyle Hidden -ArgumentList ('/'+$mode+' "'+$msi+'" /qn /norestart /L*v "'+$log+'"'+$extra) -Wait -PassThru
- "msi $mode code $($p.ExitCode)"
- if($p.ExitCode -notin 0,3010){throw "Installer failed. Check $log"}
+ $options='/quiet'
+ if($ClassicOnly){$options+=' /classic-only'}
+ if($mode -eq 'x'){$options+=' /uninstall'}
+ $p=Start-Process -FilePath $setup -WindowStyle Hidden -ArgumentList $options -Wait -PassThru
+ "setup $mode code $($p.ExitCode)"
+ if($p.ExitCode -notin 0,3010){throw "Installer failed. Check $env:TEMP/FileConverter-*.log"}
 }
 $before=@(Get-ChildItem $config -File -ErrorAction SilentlyContinue | Get-FileHash)
 $installed=$false

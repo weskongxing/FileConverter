@@ -34,6 +34,7 @@ public sealed partial class App
         var auto=Toggle(L("全部成功后自动关闭进度窗口","Close on success"),cfg.ExitApplicationWhenConversionsFinished);
         var copy=Toggle(L("完成后复制输出文件到剪贴板","Copy results"),cfg.CopyFilesInClipboardAfterConversion);
         var bg=Toggle(L("关闭进度窗口时直接转入后台","Continue in background"),cfg.CloseMode=="Background");
+        var compact=Toggle(L("精简右键菜单","Compact context menu"),cfg.CompactMenu);
         var icons=Toggle(L("右键菜单显示预设图标","Preset icons"),cfg.DisplayPresetIcons);
         var hw=Choose(L("硬件加速","Hardware acceleration"),Enum.GetNames<Helpers.HardwareAccelerationMode>(),cfg.HardwareAccelerationMode.ToString());
         void Option(string glyph,string title,string hint,FrameworkElement control){
@@ -54,9 +55,14 @@ public sealed partial class App
         Option("\uE8C8",L("复制转换结果","Copy results"),L("完成后将文件复制到剪贴板","Copy output files to the clipboard"),copy);
         body.Children.Add(Text(L("启动和行为","Startup and behavior"),18));
         Option("\uE81C",L("成功后自动关闭","Close on success"),L("仅在全部转换成功时关闭进度窗口","Close progress when all files succeed"),auto);
-        Option("\uE823",L("延迟关闭","Close delay"),L("转换完成后等待的秒数","Seconds to wait after conversion"),delay);
+        Option("\uE823",L("延迟关闭","Close delay"),L("转换完成后延后关闭窗口的时间","Time to wait before closing the window after conversion"),delay);
         Option("\uE73F",L("后台运行","Background mode"),L("关闭进度窗口时直接转入后台","Continue in background"),bg);
+        void CompactOption()=>Option("\uE712",L("精简右键菜单","Compact context menu"),
+            L("最多显示 12 个预设，点击“更多”将所选文件导入转换页","Show up to 12 presets. Choose More to import the selection into Convert files."),compact);
+        bool modern=OperatingSystem.IsWindowsVersionAtLeast(10,0,22000);
+        if(!modern)CompactOption();
         Option("\uE700",L("预设图标","Preset icons"),L("在现代右键菜单中显示图标","Show icons in the modern context menu"),icons);
+        if(modern)CompactOption();
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
             body.Children.Add(Card(Row(Caption(L("资源管理器右键菜单","File Explorer context menu"),L("部分 Windows 版本会将扩展收起到“应用扩展”中。","Windows may group commands under App extensions.")),Button(L("系统设置","System settings"),()=>Try(()=>Process.Start(new ProcessStartInfo("ms-settings:personalization-contextmenu"){UseShellExecute=true}))))));
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)){
@@ -81,12 +87,12 @@ public sealed partial class App
             cfg.ExitApplicationWhenConversionsFinished=auto.IsOn;
             cfg.DurationBetweenEndOfConversionsAndApplicationExit=(float)delay.Value;
             cfg.CopyFilesInClipboardAfterConversion=copy.IsOn;
-            cfg.CloseMode=bg.IsOn?"Background":"Ask";cfg.DisplayPresetIcons=icons.IsOn;
+            cfg.CloseMode=bg.IsOn?"Background":"Ask";cfg.DisplayPresetIcons=icons.IsOn;cfg.CompactMenu=compact.IsOn;
             cfg.HardwareAccelerationMode=Enum.Parse<Helpers.HardwareAccelerationMode>((string)hw.SelectedItem);
             center.Resize(cfg.MaximumNumberOfSimultaneousConversions);
             Apply(cfg);
         });
-        foreach(var toggle in new[]{auto,copy,bg,icons})toggle.Toggled+=(_,_)=>Changed();
+        foreach(var toggle in new[]{auto,copy,bg,icons,compact})toggle.Toggled+=(_,_)=>Changed();
         count.ValueChanged+=(_,_)=>{
             if(double.IsFinite(count.Value)&&count.Value!=Math.Truncate(count.Value))count.Value=Math.Truncate(count.Value);
             Changed();

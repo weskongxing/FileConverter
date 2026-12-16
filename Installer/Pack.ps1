@@ -49,6 +49,13 @@ try {
  Assert-ToolExit 'MSI'
  & "$sdk/signtool.exe" sign /fd SHA256 @sign bin/FileConverter-x64.msi
  Assert-ToolExit 'MSI signing'
+ $version=([xml](Get-Content Identity/AppxManifest.xml -Raw)).Package.Identity.Version
+ Set-Content bin\SetupVersion.cs ('[assembly: System.Reflection.AssemblyVersion("'+$version+'")]') -Encoding ASCII
+ $setup="bin\FileConverter-$($version -replace '\.0$','')-Setup-x64.exe"
+ & "$env:windir/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico /resource:bin\FileConverter-x64.msi,FileConverter.msi "/out:$setup" Setup.cs bin\SetupVersion.cs
+ Assert-ToolExit 'Setup EXE'
+ & "$sdk/signtool.exe" sign /fd SHA256 @sign $setup
+ Assert-ToolExit 'Setup EXE signing'
 }finally{
  if($tempKey -and (Test-Path -LiteralPath $tempKey)){Remove-Item -LiteralPath $tempKey}
  Pop-Location

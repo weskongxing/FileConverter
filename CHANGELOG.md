@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.1.7 · 2026-12-16
+
+- Keep the tray icon throughout the application lifetime and simplify the progress close prompt.
+- Clarify the close delay and add an optional compact Explorer menu with twelve presets and a More command for importing files.
+- Ship a single x64 EXE installer with automatic Windows Installer logs.
+
 ## 0.1.6 · 2026-12-16
 
 - Remove the unread FFmpeg progress pipe and cancel active encoders independently of log output.

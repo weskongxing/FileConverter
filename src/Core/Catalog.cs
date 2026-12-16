@@ -45,6 +45,11 @@ public partial class SettingsService
         Helpers.Acceleration=settings.HardwareAccelerationMode;
         string index=Path.Combine(Home,"menu.tsv");
         var rows=settings.ConversionPresets.Select(p=>p.FullName+"\t"+string.Join(",",p.InputTypes));
+        if(settings.CompactMenu){
+            bool english=settings.InterfaceLanguage=="en" || (settings.InterfaceLanguage!="zh-Hans" &&
+                System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh");
+            rows=rows.Prepend(english?"\tcompact-en":"\tcompact-zh");
+        }
         File.WriteAllLines(index+".tmp",rows,Encoding.Unicode);
         File.Move(index+".tmp",index,true);
     }
