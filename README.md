@@ -36,6 +36,8 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 设置更改后自动写入。降低并发数时，已开始的作业继续运行，队列按新上限补位。转换时可点击“后台运行”，左击托盘图标恢复进度，右击可打开历史任务或取消任务。所有窗口隐藏且任务结束后，应用按设置退出。
 
+取消音视频转换时，程序会直接通知该任务的 FFmpeg 进程退出，并在清理临时文件后显示“已取消”。PDF 每批最多渲染 4 页，正在执行的原生读取可能需要等到批次结束。Office 自动化和已经开始提交结果的任务需要等待收尾。
+
 ## 构建与验证
 
 需要 x64 Windows、支持 .NET 10 的 SDK、Visual Studio C++ x64 工具、Windows SDK 10.0.26100.0 和 PowerShell。打包脚本在本地安装 WiX 5.0.2。首次还原需要访问 NuGet。
@@ -47,6 +49,8 @@ dotnet run --project tests -c Release
 ./tests/Shell.cmd
 powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bin/app/FileConverter.exe).Path
 ```
+
+运行 `tests/Cancel.ps1` 可在隔离配置中自动生成约 829 MB 的临时视频，测试取消响应并检查源文件。若旧程序正在使用默认构建目录，可用 `./Installer/Pack.ps1 -PayloadName app-016` 单独打包，窗口测试对应传入 `-Exe (Resolve-Path Installer/bin/app-016/FileConverter.exe).Path`。
 
 在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1` 会实际安装并卸载 MSI。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。
 

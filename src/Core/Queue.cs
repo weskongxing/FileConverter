@@ -11,7 +11,8 @@ public sealed class Work
     public Guid Id {get;}=Guid.NewGuid();
     public string Input {get;}
     public ConversionPreset Preset {get;}
-    public ConversionJob Job {get;private set;}
+    private volatile ConversionJob job;
+    public ConversionJob Job => job;
     public volatile string Status="等待中";
     public volatile bool Finished;
     readonly CancellationTokenSource cancel=new();
@@ -22,11 +23,13 @@ public sealed class Work
         if(defaultToSource)Preset.OutputDirectory??="";
     }
 
+    public bool CancelPending => !Finished && cancel.IsCancellationRequested;
+    public bool CanCancel => !Finished && !CancelPending && (Job?.CanCancel ?? true);
+
     public void Cancel()
     {
-        if(Finished || (Job is ConversionJob_Office && !Job.CanCancel))return;
-        cancel.Cancel();
-        if(Job?.CanCancel==true) Job.Cancel();
+        // Set the flag immediately. Process termination and queue callbacks run off the UI thread.
+        if(CanCancel) _ = cancel.CancelAsync();
     }
 
     internal async Task Execute(TaskCenter limit,SemaphoreSlim optical)
@@ -43,19 +46,17 @@ public sealed class Work
                 {
                     ct.ThrowIfCancellationRequested();
                     Status="准备中";
-                    Job=ConversionJobFactory.Create(Preset,Input);
-                    Job.PropertyChanged+=(_,e)=>{
-                        if(e.PropertyName==nameof(Job.State) && ct.IsCancellationRequested && Job.CanCancel) Job.Cancel();
-                    };
+                    job=ConversionJobFactory.Create(Preset,Input);
                     void Run()
                     {
-                    Job.PrepareConversion();
-                    if (Job is not ConversionJob_Office) ct.ThrowIfCancellationRequested();
-                    if(Job.State==ConversionState.Ready)
-                    {
-                        Status="转换中";
-                        Job.StartConversion();
-                    }
+                        ct.ThrowIfCancellationRequested();
+                        Job.Cancellation = ct;
+                        Job.PrepareConversion();
+                        if(Job.State==ConversionState.Ready)
+                        {
+                            Status="转换中";
+                            Job.StartConversion();
+                        }
                     }
                     if (Job is ConversionJob_Office)
                     {
@@ -68,7 +69,11 @@ public sealed class Work
                         sta.Start();
                         await finished.Task.ConfigureAwait(false);
                     }
-                    else Run();
+                    else
+                    {
+                        // Synchronous native codecs must not occupy the pool needed by cancellation.
+                        await Task.Factory.StartNew(Run,ct,TaskCreationOptions.LongRunning,TaskScheduler.Default).ConfigureAwait(false);
+                    }
                     Status=Job.State==ConversionState.Done?"完成":ct.IsCancellationRequested?"已取消":"失败 · "+Job.ErrorMessage;
                 }
                 finally { limit.Release(); }
@@ -76,7 +81,7 @@ public sealed class Work
             finally { if(cd) optical.Release(); }
         }
         catch(OperationCanceledException){Status="已取消";}
-        catch(Exception e){Status="失败 · "+e.Message;Diagnostics.Debug.Log(e.ToString());}
+        catch(Exception e){Status=ct.IsCancellationRequested?"已取消":"失败 · "+e.Message;Diagnostics.Debug.Log(e.ToString());}
         finally {Finished=true;}
     }
 }
@@ -85,26 +90,32 @@ public sealed class TaskCenter
 {
     readonly object gate=new();
     int capacity,running;
-    TaskCompletionSource signal=new(TaskCreationOptions.RunContinuationsAsynchronously);
-    void Wake(){
-        var old=signal;
-        signal=new(TaskCreationOptions.RunContinuationsAsynchronously);
-        old.TrySetResult();
-    }
-    internal async Task WaitAsync(CancellationToken ct){
-        while(true){
-            Task changed;
-            lock(gate){
-                ct.ThrowIfCancellationRequested();
-                if(running<capacity){running++;return;}
-                changed=signal.Task;
-            }
-            await changed.WaitAsync(ct).ConfigureAwait(false);
+    readonly LinkedList<TaskCompletionSource> waiting=new();
+    void Admit(){
+        while(running<capacity && waiting.First is { } first){
+            waiting.RemoveFirst();
+            if(first.Value.TrySetResult())running++;
         }
     }
-    internal void Release(){lock(gate){running--;Wake();}}
+    internal async Task WaitAsync(CancellationToken ct){
+        LinkedListNode<TaskCompletionSource> node;
+        lock(gate){
+            ct.ThrowIfCancellationRequested();
+            if(running<capacity){running++;return;}
+            node=waiting.AddLast(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
+        using var registration=ct.Register(()=>{
+            lock(gate){
+                if(node.List==null)return;
+                waiting.Remove(node);
+                node.Value.TrySetCanceled(ct);
+            }
+        });
+        await node.Value.Task.ConfigureAwait(false);
+    }
+    internal void Release(){lock(gate){running--;Admit();}}
     public void Resize(int parallelism){
-        lock(gate){capacity=parallelism>0?parallelism:Math.Max(1,Environment.ProcessorCount/2);Wake();}
+        lock(gate){capacity=parallelism>0?parallelism:Math.Max(1,Environment.ProcessorCount/2);Admit();}
     }
     readonly SemaphoreSlim optical=new(1);
     public TaskCenter(int parallelism)

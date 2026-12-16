@@ -65,6 +65,49 @@ static void FF(params string[] args)
 var video=Path.Combine(dir,"sample.mp4");var audio=Path.Combine(dir,"sample.wav");
 FF("-f","lavfi","-i","testsrc2=size=80x64:rate=10","-f","lavfi","-i","sine=frequency=660","-t","1","-c:v","libx264",video);
 FF("-i",video,"-vn",audio);
+// Exercise a silent encoder. No stderr line should be required to stop it.
+var quiet=new ConversionPreset("Quiet",OutputType.Mp4,"mp4"){InputPostConversionAction=InputPostConversionAction.Delete};
+quiet.SetSettingsValue(ConversionPreset.ConversionSettingKeys.EnableFFMPEGCustomCommand,"True");
+quiet.SetSettingsValue(ConversionPreset.ConversionSettingKeys.FFMPEGCustomCommand,
+    "-loglevel error -nostats -vf tpad=stop_mode=clone:stop_duration=180,scale=1280:720 -c:v libx264 -threads 2");
+var single=new TaskCenter(1);
+var sourceHash=FileHash(video);
+for(int i=0;i<3;i++){
+    var active=new Work(quiet,video);
+    var running=single.Submit(active);
+    var clock=System.Diagnostics.Stopwatch.StartNew();
+    while(!running.IsCompleted && !File.Exists(active.Job?.OutputFilePath) && clock.ElapsedMilliseconds<5000)await Task.Delay(20);
+    Check(!running.IsCompleted && File.Exists(active.Job?.OutputFilePath),"encoder writing staging output");
+    var pending=new Work(preset,bmp);
+    var queued=single.Submit(pending);
+    await Task.Delay(120);
+    pending.Cancel();
+    await queued.WaitAsync(TimeSpan.FromSeconds(2));
+    Check(pending.Status=="已取消" && pending.Job==null && !running.IsCompleted,"queued cancel while slot occupied");
+    clock.Restart();
+    active.Cancel();
+    active.Cancel();
+    var requestMs=clock.ElapsedMilliseconds;
+    await running.WaitAsync(TimeSpan.FromSeconds(3));
+    Check(active.Status=="已取消" && FileHash(video)==sourceHash && !Directory.EnumerateFiles(dir,".fc-*").Any(),
+          $"silent cancel request {requestMs}ms, stopped and cleaned {clock.ElapsedMilliseconds}ms");
+}
+var next=new Work(preset,bmp);
+await single.Submit(next).WaitAsync(TimeSpan.FromSeconds(3));
+Check(next.Status=="完成","slot reused after cancel");
+
+var document=Path.Combine(dir,"pages.pdf");
+using(var pages=new MagickImageCollection()){
+    for(int i=0;i<6;i++)pages.Add(new MagickImage(i%2==0?MagickColors.Black:MagickColors.White,144,144));
+    pages.Write(document);
+}
+var pdfJob=new Work(new ConversionPreset("Pages",OutputType.Png,"pdf"),document);
+await single.Submit(pdfJob).WaitAsync(TimeSpan.FromSeconds(30));
+Check(pdfJob.Status=="完成" && pdfJob.Job.Outputs.Length==6,"PDF six pages "+pdfJob.Status);
+for(int i=0;i<6;i++){
+    using var page=new MagickImage(pdfJob.Job.Outputs[i]);
+    Check((page.GetPixels().GetPixel(30,30).GetChannel(0)>32000)==(i%2==1),"PDF order "+i);
+}
 var fails=new List<string>();
 var reference=args.Length>2?Path.GetFullPath(args[2]):null;
 string FileHash(string file)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));

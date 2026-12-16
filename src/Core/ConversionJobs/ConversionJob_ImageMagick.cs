@@ -45,8 +45,8 @@ namespace FileConverter.ConversionJobs
                 using (MagickImageCollection images = new MagickImageCollection())
                 {
                     MagickReadSettings settings = new MagickReadSettings();
-                    settings.Density = new Density(1, 1);
-                    images.Read(this.InputFilePath);
+                    settings.Density = new Density(12, 12);
+                    images.Read(this.InputFilePath, settings);
 
                     return images.Count;
                 }
@@ -95,6 +95,7 @@ namespace FileConverter.ConversionJobs
                         // Get the first frame of the gif for conversion.
                         // Maybe in the future make this user selectable.
                         readSettings.FrameIndex = 0;
+                        readSettings.FrameCount = 1;
                         break;
 
                     default:
@@ -127,30 +128,24 @@ namespace FileConverter.ConversionJobs
 
             this.UserState = Properties.Resources.ConversionStateReadDocument;
 
-            using (MagickImageCollection images = new MagickImageCollection())
+            // Bound peak raster memory and check cancellation between Ghostscript calls.
+            pageCount = OutputFilePaths.Length;
+            const int batchSize = 4;
+            for (int first = 0; first < pageCount; first += batchSize)
             {
-                // Add all the pages of the pdf file to the collection
-                images.Read(this.InputFilePath, settings);
-                Debug.Log($"Load pdf {this.InputFilePath} succeed.");
-
-                this.pageCount = images.Count;
-
-                this.UserState = Properties.Resources.ConversionStateConversion;
-
+                Cancellation.ThrowIfCancellationRequested();
+                settings.FrameIndex = (uint)first;
+                settings.FrameCount = (uint)Math.Min(batchSize, pageCount - first);
+                using var images = new MagickImageCollection();
+                images.Read(InputFilePath, settings);
+                if (images.Count != settings.FrameCount)
+                    throw new System.IO.InvalidDataException("Unexpected PDF page count.");
+                UserState = Properties.Resources.ConversionStateConversion;
                 foreach (MagickImage image in images)
                 {
-                    Debug.Log($"Write page {this.CurrentOutputFilePathIndex + 1}/{this.pageCount}.");
-
-                    if (PdfSuperSamplingRatio > 1)
-                    {
-#pragma warning disable CS0162 // Unreachable code detected
-                        image.Scale(new Percentage(100 / PdfSuperSamplingRatio));
-#pragma warning restore CS0162 // Unreachable code detected
-                    }
-
-                    this.ConvertImage(image, true);
-                    
-                    this.CurrentOutputFilePathIndex++;
+                    Cancellation.ThrowIfCancellationRequested();
+                    ConvertImage(image, true);
+                    CurrentOutputFilePathIndex++;
                 }
             }
         }
@@ -246,6 +241,7 @@ namespace FileConverter.ConversionJobs
                     return;
             }
 
+            Cancellation.ThrowIfCancellationRequested();
             image.Write(this.OutputFilePath);
             image.Progress -= this.Image_Progress;
         }

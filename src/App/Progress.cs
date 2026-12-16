@@ -97,7 +97,14 @@ public sealed partial class App
             var cancel=Button(L("取消组","Cancel group"),()=>{foreach(var w in b.Items)w.Cancel();});
             var expander=new Expander{CornerRadius=new CornerRadius(10),Header=Row(title,cancel),Content=items,IsExpanded=true,HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
             progress.Children.Add(expander);
-            refresh.Add(()=>{var n=b.Items.Count(x=>x.Finished);title.Text=$"{b.Title}   {n} / {b.Items.Length}";cancel.IsEnabled=n<b.Items.Length;});
+            int lastCount=-1;
+            refresh.Add(()=>{
+                if(lastCount==b.Items.Length)return;
+                var count=b.Items.Count(x=>x.Finished);
+                if(count!=lastCount)title.Text=$"{b.Title}   {count} / {b.Items.Length}";
+                lastCount=count;
+                cancel.IsEnabled=b.Items.Any(x=>x.CanCancel);
+            });
             foreach(var w in b.Items)
             {
                 var info=Column(5);var status=Text("",13);
@@ -106,12 +113,18 @@ public sealed partial class App
                 info.Children.Add(Text(Path.GetFileName(w.Input)+"   →   "+w.Preset.OutputType));
                 info.Children.Add(bar);info.Children.Add(status);
                 items.Children.Add(Row(info,stop));
+                (string,float,bool,bool,bool,bool)? previous=null;
                 refresh.Add(()=>{
+                    var finished=w.Finished;
                     var value=Math.Clamp(w.Job?.Progress??0,0,1);
-                    status.Text=w.Status=="完成"?w.Job.OutputFilePath:LocalStatus(w.Status)+(value>0 && !w.Finished?$"  {value:P0}":"");
-                    bar.IsIndeterminate=!w.Finished && value==0 && w.Job!=null;
+                    var state=w.Status;
+                    var current=(state,value,finished,w.CancelPending,w.CanCancel,English);
+                    if(previous==current)return;
+                    previous=current;
+                    status.Text=current.CancelPending?L("正在取消…","Canceling…"):state=="完成"?w.Job.OutputFilePath:LocalStatus(state)+(value>0 && !finished?$"  {value:P0}":"");
+                    bar.IsIndeterminate=!finished && value==0 && w.Job!=null;
                     bar.Value=value;
-                    stop.IsEnabled=!w.Finished && (w.Job==null||w.Job.CanCancel);
+                    stop.IsEnabled=current.CanCancel;
                 });
             }
         }
@@ -124,8 +137,14 @@ public sealed partial class App
     {
         foreach(var show in refresh)show();
         RecordFinished();
-        var jobs=batches.SelectMany(b=>b.Items).ToArray();
-        totals.Text=English?$"Total {jobs.Length}    ·    Running {jobs.Count(w=>!w.Finished&&w.Job!=null)}    ·    Queued {jobs.Count(w=>!w.Finished&&w.Job==null)}    ·    Finished {jobs.Count(w=>w.Finished)}":$"共 {jobs.Length} 项    ·    运行 {jobs.Count(w=>!w.Finished&&w.Job!=null)}    ·    等待 {jobs.Count(w=>!w.Finished&&w.Job==null)}    ·    已结束 {jobs.Count(w=>w.Finished)}";
+        int running=0,queued=0,finished=0;
+        foreach(var batch in batches)
+            foreach(var job in batch.Items)
+                if(job.Finished)finished++;
+                else if(job.Job==null)queued++;
+                else running++;
+        int total=running+queued+finished;
+        totals.Text=English?$"Total {total}    ·    Running {running}    ·    Queued {queued}    ·    Finished {finished}":$"共 {total} 项    ·    运行 {running}    ·    等待 {queued}    ·    已结束 {finished}";
     }
     async void Tick()
     {

@@ -4,6 +4,7 @@ namespace FileConverter.ConversionJobs
 {
     using System;
     using System.ComponentModel;
+    using System.Threading;
     using System.IO;
     using System.Runtime.CompilerServices;
     
@@ -12,9 +13,9 @@ namespace FileConverter.ConversionJobs
 
     public class ConversionJob : INotifyPropertyChanged
     {
-        private float progress = 0f;
+        private volatile float progress = 0f;
         private DateTime startTime;
-        private ConversionState state = ConversionState.Unknown;
+        private volatile ConversionState state = ConversionState.Unknown;
         private string errorMessage = string.Empty;
         private string userState = string.Empty;
 
@@ -143,11 +144,9 @@ namespace FileConverter.ConversionJobs
         public bool CanCancel => this.IsCancelable();
         public string[] Outputs => this.OutputFilePaths ?? Array.Empty<string>();
 
-        protected bool CancelIsRequested
-        {
-            get;
-            private set;
-        }
+        internal CancellationToken Cancellation { get; set; }
+        protected bool CancelIsRequested => Cancellation.IsCancellationRequested;
+        private volatile bool committing;
 
         protected int CurrentOutputFilePathIndex
         {
@@ -173,7 +172,7 @@ namespace FileConverter.ConversionJobs
             }
         }
 
-        protected virtual bool IsCancelable() => this.State == ConversionState.InProgress;
+        protected virtual bool IsCancelable() => !committing && State is ConversionState.Unknown or ConversionState.Ready or ConversionState.InProgress;
 
         protected string[] OutputFilePaths
         {
@@ -216,6 +215,7 @@ namespace FileConverter.ConversionJobs
 
             for (int index = 0; index < this.OutputFilePaths.Length; index++)
             {
+                Cancellation.ThrowIfCancellationRequested();
                 if (!string.IsNullOrEmpty(this.OutputFilePaths[index]))
                 {
                     // Don't generate a path if it has already been set.
@@ -307,6 +307,7 @@ namespace FileConverter.ConversionJobs
 
             try
             {
+                Cancellation.ThrowIfCancellationRequested();
                 this.Convert();
             }
             catch (Exception exception)
@@ -316,6 +317,9 @@ namespace FileConverter.ConversionJobs
             }
 
             this.StateFlags = ConversionFlags.None;
+            // Once publishing starts, finish the transaction including input post-processing.
+            committing = true;
+            if (CancelIsRequested) this.ConversionFailed(Properties.Resources.ErrorCanceled);
             if (this.State != ConversionState.Failed && (Outputs.Length==0 || !Array.TrueForAll(Outputs,
                 path => System.IO.File.Exists(path) && new System.IO.FileInfo(path).Length > 0)))
                 this.ConversionFailed(Properties.Resources.ErrorCantFindOutputFiles);
@@ -361,17 +365,6 @@ namespace FileConverter.ConversionJobs
             {
                 Debug.Log(Properties.Resources.ErrorConversionFailedWithOutput);
             }
-        }
-
-        public virtual void Cancel()
-        {
-            if (!this.IsCancelable())
-            {
-                return;
-            }
-
-            this.CancelIsRequested = true;
-            this.ConversionFailed(Properties.Resources.ErrorCanceled);
         }
 
         protected virtual int GetOutputFilesCount()

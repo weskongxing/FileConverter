@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.1.6 · 2026-12-16
+
+- Remove the unread FFmpeg progress pipe and cancel active encoders independently of log output.
+- Pass cancellation through multi-stage conversions, limit PDF raster batches and reduce queue and progress refresh work.
+- Package the WinUI SDK subset and increase MSI compression.
+
 ## 0.1.5 · 2026-12-16
 
 - Restore the full flat Windows 11 Explorer preset list and original classic menu grouping.

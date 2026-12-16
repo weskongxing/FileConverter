@@ -15,14 +15,6 @@ namespace FileConverter.ConversionJobs
         {
         }
 
-        public override void Cancel()
-        {
-            base.Cancel();
-
-            this.pngConversionJob?.Cancel();
-            this.icoConversionJob?.Cancel();
-        }
-
         protected override void Initialize()
         {
             base.Initialize();
@@ -42,14 +34,25 @@ namespace FileConverter.ConversionJobs
             intermediatePreset.SetSettingsValue(ConversionPreset.ConversionSettingKeys.ImageClampSizePowerOf2, "True");
             intermediatePreset.SetSettingsValue(ConversionPreset.ConversionSettingKeys.ImageMaximumSize, "256");
             this.pngConversionJob = ConversionJobFactory.Create(intermediatePreset, this.InputFilePath);
+            this.pngConversionJob.Cancellation = Cancellation;
             this.pngConversionJob.PrepareConversion(this.intermediateFilePath);
 
             // Convert png file into ico.
             this.icoConversionJob = new ConversionJob_FFMPEG(this.ConversionPreset, this.intermediateFilePath);
+            this.icoConversionJob.Cancellation = Cancellation;
             this.icoConversionJob.PrepareConversion(this.OutputFilePath);
         }
 
         protected override void Convert()
+        {
+            try { ConvertStages(); }
+            finally
+            {
+                if (!string.IsNullOrEmpty(intermediateFilePath)) File.Delete(intermediateFilePath);
+            }
+        }
+
+        private void ConvertStages()
         {
             if (this.ConversionPreset == null)
             {
@@ -75,10 +78,6 @@ namespace FileConverter.ConversionJobs
                 this.ConversionFailed(this.icoConversionJob.ErrorMessage);
                 return;
             }
-
-            Diagnostics.Debug.Log($"Delete intermediate file {this.intermediateFilePath}.");
-
-            File.Delete(this.intermediateFilePath);
         }
     }
 }

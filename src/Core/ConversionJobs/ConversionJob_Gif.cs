@@ -4,7 +4,6 @@ namespace FileConverter.ConversionJobs
 {
     using System;
     using System.IO;
-    using System.Threading.Tasks;
 
     public class ConversionJob_Gif : ConversionJob
     {
@@ -14,14 +13,6 @@ namespace FileConverter.ConversionJobs
 
         public ConversionJob_Gif(ConversionPreset conversionPreset, string inputFilePath) : base(conversionPreset, inputFilePath)
         {
-        }
-
-        public override void Cancel()
-        {
-            base.Cancel();
-
-            this.pngConversionJob?.Cancel();
-            this.gifConversionJob?.Cancel();
         }
 
         protected override void Initialize()
@@ -49,6 +40,7 @@ namespace FileConverter.ConversionJobs
                 // Convert input in png file to send it to ffmpeg for the gif conversion.
                 ConversionPreset intermediatePreset = new ConversionPreset("To compatible image", OutputType.Png, this.ConversionPreset.InputTypes.ToArray());
                 this.pngConversionJob = ConversionJobFactory.Create(intermediatePreset, this.InputFilePath);
+                this.pngConversionJob.Cancellation = Cancellation;
                 this.pngConversionJob.PrepareConversion(this.intermediateFilePath);
 
                 inputFilePath = this.intermediateFilePath;
@@ -60,17 +52,32 @@ namespace FileConverter.ConversionJobs
 
             // Convert png file into ico.
             this.gifConversionJob = new ConversionJob_FFMPEG(this.ConversionPreset, inputFilePath);
+            this.gifConversionJob.Cancellation = Cancellation;
             this.gifConversionJob.PrepareConversion(this.OutputFilePath);
         }
 
         protected override void Convert()
+        {
+            try { ConvertStages(); }
+            finally
+            {
+                if (!string.IsNullOrEmpty(intermediateFilePath)) File.Delete(intermediateFilePath);
+            }
+        }
+
+        private void ConvertStages()
         {
             if (this.ConversionPreset == null)
             {
                 throw new Exception("The conversion preset must be valid.");
             }
 
-            Task updateProgress = this.UpdateProgress();
+            if (pngConversionJob != null)
+                pngConversionJob.PropertyChanged += (_, _) => Progress = pngConversionJob.Progress;
+            gifConversionJob.PropertyChanged += (_, _) => {
+                Progress = gifConversionJob.Progress;
+                UserState = gifConversionJob.UserState;
+            };
 
             if (this.pngConversionJob != null)
             {
@@ -95,35 +102,6 @@ namespace FileConverter.ConversionJobs
             {
                 this.ConversionFailed(this.gifConversionJob.ErrorMessage);
                 return;
-            }
-
-            if (!string.IsNullOrEmpty(this.intermediateFilePath))
-            {
-                Diagnostics.Debug.Log($"Delete intermediate file {this.intermediateFilePath}.");
-
-                File.Delete(this.intermediateFilePath);
-            }
-
-            updateProgress.Wait();
-        }
-
-        private async Task UpdateProgress()
-        {
-            while (this.gifConversionJob.State != ConversionState.Done &&
-                   this.gifConversionJob.State != ConversionState.Failed)
-            {
-                if (this.pngConversionJob != null && this.pngConversionJob.State == ConversionState.InProgress)
-                {
-                    this.Progress = this.pngConversionJob.Progress;
-                }
-
-                if (this.gifConversionJob != null && this.gifConversionJob.State == ConversionState.InProgress)
-                {
-                    this.Progress = this.gifConversionJob.Progress;
-                    this.UserState = this.gifConversionJob.UserState;
-                }
-
-                await Task.Delay(40);
             }
         }
     }

@@ -11,8 +11,8 @@ namespace FileConverter.ConversionJobs
 
     public partial class ConversionJob_FFMPEG : ConversionJob
     {
-        private readonly Regex durationRegex = new Regex(@"Duration:\s*([0-9][0-9]):([0-9][0-9]):([0-9][0-9])\.([0-9][0-9]),.*bitrate:\s*([0-9]+) kb\/s");
-        private readonly Regex progressRegex = new Regex(@"size=\s*([0-9]+).*time=([0-9][0-9]):([0-9][0-9]):([0-9][0-9]).([0-9][0-9])\s+bitrate=\s*([0-9]+.[0-9])");
+        private static readonly Regex durationRegex = new Regex(@"Duration:\s*([0-9][0-9]):([0-9][0-9]):([0-9][0-9])\.([0-9][0-9]),.*bitrate:\s*([0-9]+) kb\/s");
+        private static readonly Regex progressRegex = new Regex(@"size=\s*([0-9]+).*time=([0-9][0-9]):([0-9][0-9]):([0-9][0-9]).([0-9][0-9])\s+bitrate=\s*([0-9]+.[0-9])");
 
         private TimeSpan fileDuration;
         private TimeSpan actualConvertedDuration;
@@ -75,7 +75,6 @@ namespace FileConverter.ConversionJobs
             {
                 CreateNoWindow = true, 
                 UseShellExecute = false, 
-                RedirectStandardOutput = true, 
                 RedirectStandardError = true
             };
 
@@ -84,7 +83,7 @@ namespace FileConverter.ConversionJobs
 
         protected virtual void FillFFMpegArgumentsList()
         {
-            const string baseArgs = "-n -progress pipe:1";
+            const string baseArgs = "-n -nostdin -hide_banner";
 
             bool customCommandEnabled = this.ConversionPreset.GetSettingsValue<bool>(ConversionPreset.ConversionSettingKeys.EnableFFMPEGCustomCommand);
             if (customCommandEnabled)
@@ -428,49 +427,26 @@ namespace FileConverter.ConversionJobs
                 throw new Exception("The conversion preset must be valid.");
             }
 
-            for (int index = 0; index < this.ffmpegArgumentStringByPass.Count; index++)
+            try { ConvertPasses(); }
+            finally
             {
-                FFMpegPass currentPass = this.ffmpegArgumentStringByPass[index];
+                foreach (var pass in ffmpegArgumentStringByPass)
+                    if (!string.IsNullOrEmpty(pass.FileToDelete)) File.Delete(pass.FileToDelete);
+            }
+        }
 
-                this.UserState = currentPass.Name;
-                this.ffmpegProcessStartInfo.Arguments = currentPass.Arguments;
-
-                Diagnostics.Debug.Log($"Execute command: {this.ffmpegProcessStartInfo.FileName} {this.ffmpegProcessStartInfo.Arguments}.");
-                Diagnostics.Debug.Log(string.Empty);
-
-                try
+        private void ConvertPasses()
+        {
+            foreach (var pass in ffmpegArgumentStringByPass)
+            {
+                Cancellation.ThrowIfCancellationRequested();
+                UserState = pass.Name;
+                ffmpegProcessStartInfo.Arguments = pass.Arguments;
+                Diagnostics.Debug.Log($"Execute command: {ffmpegProcessStartInfo.FileName} {pass.Arguments}.");
+                if (!RunToExit(ffmpegProcessStartInfo))
                 {
-                    using (Process exeProcess = Process.Start(this.ffmpegProcessStartInfo))
-                    {
-                        using (StreamReader reader = exeProcess.StandardError)
-                        {
-                            while (!reader.EndOfStream)
-                            {
-                                if (this.CancelIsRequested && !exeProcess.HasExited)
-                                {
-                                    exeProcess.Kill();
-                                }
-
-                                string result = reader.ReadLine();
-
-                                this.ParseFFMPEGOutput(result);
-
-                                Diagnostics.Debug.Log($"ffmpeg output: {result}");
-                            }
-                        }
-
-                        exeProcess.WaitForExit();
-                        if (exeProcess.ExitCode != 0)
-                        {
-                            this.ConversionFailed($"FFmpeg exit code {exeProcess.ExitCode}");
-                            return;
-                        }
-                    }
-                }
-                catch
-                {
-                    this.ConversionFailed(Properties.Resources.ErrorFailedToLaunchFFMPEG);
-                    throw;
+                    ConversionFailed("FFmpeg failed.");
+                    return;
                 }
             }
 
@@ -485,25 +461,10 @@ namespace FileConverter.ConversionJobs
             {
                 if (CancelIsRequested) return;
                 var retry = new ProcessStartInfo(FfmpegPath,
-                    ffmpegProcessStartInfo.Arguments.Replace("-n -progress", "-y -progress").Replace("-codec:v libtheora ", "-codec:v libtheora -g 1 "))
+                    ffmpegProcessStartInfo.Arguments.Replace("-n -nostdin", "-y -nostdin").Replace("-codec:v libtheora ", "-codec:v libtheora -g 1 "))
                     { CreateNoWindow = true, UseShellExecute = false };
                 Diagnostics.Debug.Log("Retrying Theora with key frames only.");
                 if (!RunToExit(retry) || !VerifyTheora()) ConversionFailed("OGV validation failed.");
-            }
-
-            // Clean intermediate files.
-            for (int index = 0; index < this.ffmpegArgumentStringByPass.Count; index++)
-            {
-                FFMpegPass currentPass = this.ffmpegArgumentStringByPass[index];
-
-                if (string.IsNullOrEmpty(currentPass.FileToDelete))
-                {
-                    continue;
-                }
-
-                Diagnostics.Debug.Log($"Delete intermediate file {currentPass.FileToDelete}.");
-
-                File.Delete(currentPass.FileToDelete);
             }
         }
 
@@ -513,38 +474,73 @@ namespace FileConverter.ConversionJobs
 
         private bool RunToExit(ProcessStartInfo info)
         {
+            Cancellation.ThrowIfCancellationRequested();
             using var process = Process.Start(info);
-            while (!process.WaitForExit(100))
-                if (CancelIsRequested && !process.HasExited) process.Kill();
-            return process.ExitCode == 0;
+            // Register after Start so even a request racing process creation reaches this exact child.
+            using var registration = Cancellation.Register(() => Stop(process));
+            try
+            {
+                // FFmpeg statistics already go to stderr. Never create an unread progress pipe.
+                if (info.RedirectStandardError)
+                {
+                    var reader = process.StandardError;
+                    while (reader.ReadLine() is string line)
+                    {
+                        if (CancelIsRequested) break;
+                        ParseFFMPEGOutput(line);
+                        Diagnostics.Debug.Log(line);
+                    }
+                }
+                process.WaitForExit();
+                Cancellation.ThrowIfCancellationRequested();
+                if (process.ExitCode != 0 && info.RedirectStandardError)
+                    ConversionFailed($"FFmpeg exit code {process.ExitCode}");
+                return process.ExitCode == 0;
+            }
+            finally
+            {
+                // Even a parser failure must release the staging file before cleanup.
+                if (!process.HasExited)
+                {
+                    Stop(process);
+                    process.WaitForExit();
+                }
+            }
+        }
+
+        private static void Stop(Process process)
+        {
+            try { if (!process.HasExited) process.Kill(); }
+            catch (InvalidOperationException) { } // Already exited.
+            catch (System.ComponentModel.Win32Exception e) { Diagnostics.Debug.Log(e.Message); }
         }
 
         private void ParseFFMPEGOutput(string input)
         {
-            Match match = this.durationRegex.Match(input);
+            Match match = durationRegex.Match(input);
             if (match.Success && match.Groups.Count >= 6)
             {
                 int hours = int.Parse(match.Groups[1].Value);
                 int minutes = int.Parse(match.Groups[2].Value);
                 int seconds = int.Parse(match.Groups[3].Value);
                 int milliseconds = int.Parse(match.Groups[4].Value) * 10;
-                float bitrate = float.Parse(match.Groups[5].Value);
+
                 this.fileDuration = new TimeSpan(0, hours, minutes, seconds, milliseconds);
                 return;
             }
 
             if (this.fileDuration.Ticks > 0)
             {
-                match = this.progressRegex.Match(input);
+                match = progressRegex.Match(input);
                 if (match.Success && match.Groups.Count >= 7)
                 {
-                    int size = int.Parse(match.Groups[1].Value);
+
                     int hours = int.Parse(match.Groups[2].Value);
                     int minutes = int.Parse(match.Groups[3].Value);
                     int seconds = int.Parse(match.Groups[4].Value);
                     int milliseconds = int.Parse(match.Groups[5].Value) * 10;
-                    float bitrate = 0f;
-                    float.TryParse(match.Groups[6].Value, out bitrate);
+
+
 
                     this.actualConvertedDuration = new TimeSpan(0, hours, minutes, seconds, milliseconds);
 

@@ -4,7 +4,6 @@ namespace FileConverter.ConversionJobs
 {
     using System;
     using System.IO;
-    using System.Threading;
 
     using Diagnostics;
     using Ripper;
@@ -14,11 +13,11 @@ namespace FileConverter.ConversionJobs
     public class ConversionJob_ExtractCDA : ConversionJob
     {
         private Ripper.CDDrive diskDrive;
+        private char driveLetter;
         private int cdaTrackNumber = -1;
         private WaveWriter waveWriter;
         private string intermediateFilePath;
         private ConversionJob compressionConversionJob;
-        private System.Threading.Thread compressionThread;
 
         public ConversionJob_ExtractCDA() : base()
         {
@@ -34,13 +33,6 @@ namespace FileConverter.ConversionJobs
             {
                 return InputPostConversionAction.None;
             }
-        }
-
-        public override void Cancel()
-        {
-            base.Cancel();
-
-            this.compressionConversionJob?.Cancel();
         }
 
         protected override void Initialize()
@@ -60,7 +52,7 @@ namespace FileConverter.ConversionJobs
                 return;
             }
 
-            char driveLetter = pathDriveLetter[0];
+            driveLetter = pathDriveLetter[0];
 
             this.diskDrive = new Ripper.CDDrive();
             this.diskDrive.CDRemoved += new EventHandler(this.CdDriveCdRemoved);
@@ -97,21 +89,13 @@ namespace FileConverter.ConversionJobs
                 return;
             }
 
-            if (!this.diskDrive.Open(driveLetter))
-            {
-                this.ConversionFailed(string.Format(Properties.Resources.ErrorFailToReadCDDrive, driveLetter));
-                return;
-            }
-
             // Generate intermediate file path.
-            string fileName = Path.GetFileName(this.OutputFilePath);
-            string tempPath = Path.GetTempPath();
-            this.intermediateFilePath = PathHelpers.GenerateUniquePath(tempPath + fileName + ".wav");
+            this.intermediateFilePath = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".wav");
 
             // Sub conversion job (for compression).
             this.compressionConversionJob = ConversionJobFactory.Create(this.ConversionPreset, this.intermediateFilePath);
+            this.compressionConversionJob.Cancellation = Cancellation;
             this.compressionConversionJob.PrepareConversion(this.OutputFilePath);
-            this.compressionThread = Helpers.InstantiateThread("CDACompressionThread", this.CompressAsync);
         }
 
         protected override void Convert()
@@ -119,6 +103,23 @@ namespace FileConverter.ConversionJobs
             if (this.ConversionPreset == null)
             {
                 throw new Exception("The conversion preset must be valid.");
+            }
+
+            try { ExtractAndCompress(); }
+            finally
+            {
+                if (diskDrive.IsOpened) diskDrive.Close();
+                File.Delete(intermediateFilePath);
+            }
+        }
+
+        private void ExtractAndCompress()
+        {
+            Cancellation.ThrowIfCancellationRequested();
+            if (!this.diskDrive.Open(driveLetter))
+            {
+                this.ConversionFailed(string.Format(Properties.Resources.ErrorFailToReadCDDrive, driveLetter));
+                return;
             }
 
             Debug.Log("Starting CDA extraction.");
@@ -145,18 +146,19 @@ namespace FileConverter.ConversionJobs
                 return;
             }
 
-            WaveFormat waveFormat = new WaveFormat(44100, 16, 2);
-
-            using (Stream waveStream = new FileStream(this.intermediateFilePath, FileMode.Create, FileAccess.Write))
-            using (this.waveWriter = new WaveWriter(waveStream, waveFormat, this.diskDrive.TrackSize(this.cdaTrackNumber)))
+            try
             {
-                this.diskDrive.ReadTrack(this.cdaTrackNumber, this.WriteWaveData, this.CdReadProgress);
+                WaveFormat waveFormat = new WaveFormat(44100, 16, 2);
+                using var waveStream = new FileStream(intermediateFilePath, FileMode.CreateNew, FileAccess.Write);
+                using (waveWriter = new WaveWriter(waveStream, waveFormat, diskDrive.TrackSize(cdaTrackNumber)))
+                    diskDrive.ReadTrack(cdaTrackNumber, WriteWaveData, CdReadProgress);
             }
-
-            this.waveWriter = null;
-
-            this.diskDrive.UnLockCD();
-
+            finally
+            {
+                waveWriter = null;
+                diskDrive.UnLockCD();
+            }
+            Cancellation.ThrowIfCancellationRequested();
             this.diskDrive.Close();
 
             this.StateFlags = ConversionFlags.None;
@@ -173,24 +175,14 @@ namespace FileConverter.ConversionJobs
 
             this.UserState = Properties.Resources.ConversionStateConversion;
 
-            this.compressionThread.Start();
-
-            while (this.compressionConversionJob.State != ConversionState.Done &&
-                this.compressionConversionJob.State != ConversionState.Failed)
-            {
-                this.Progress = this.compressionConversionJob.Progress;
-            }
+            this.compressionConversionJob.PropertyChanged += (_, _) => this.Progress = this.compressionConversionJob.Progress;
+            this.compressionConversionJob.StartConversion();
 
             if (this.compressionConversionJob.State == ConversionState.Failed)
             {
                 this.ConversionFailed(this.compressionConversionJob.ErrorMessage);
                 return;
             }
-
-            Debug.Log(string.Empty);
-            Debug.Log($"Delete intermediate file {this.intermediateFilePath}.");
-
-            File.Delete(this.intermediateFilePath);
         }
 
         private void WriteWaveData(object sender, DataReadEventArgs eventArgs)
@@ -214,11 +206,6 @@ namespace FileConverter.ConversionJobs
         private void CdDriveCdRemoved(object sender, System.EventArgs eventArgs)
         {
             this.ConversionFailed("The CD has been ejected.");
-        }
-
-        private void CompressAsync()
-        {
-            this.compressionConversionJob.StartConversion();
         }
     }
 }
