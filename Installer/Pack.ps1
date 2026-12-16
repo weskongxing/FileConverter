@@ -89,7 +89,7 @@ try {
  & "$sdk/signtool.exe" sign /fd SHA256 @sign bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI signing'
  $setup="bin\FileConverter-$release-$Edition-Setup-x64.exe"
- & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" Setup.cs bin\SetupVersion.cs
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico Setup.cs LogoArt.cs bin\SetupVersion.cs
  Assert-ToolExit 'Setup EXE'
  & "$sdk/signtool.exe" sign /fd SHA256 @sign $setup
  Assert-ToolExit 'Setup EXE signing'

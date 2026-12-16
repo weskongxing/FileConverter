@@ -181,6 +181,7 @@ internal sealed class Wizard : Form
     Color accent = Color.FromArgb(0, 99, 177);
     Color ink = Color.FromArgb(24, 36, 56);
     Color muted = Color.FromArgb(74, 93, 116);
+    readonly System.Xml.XmlDocument logo=new System.Xml.XmlDocument();
     readonly float scale;
     bool dark;
     [DllImport("dwmapi.dll")]
@@ -259,7 +260,9 @@ internal sealed class Wizard : Form
     {
         classic=classicOnly; uninstall=remove;
         using(var g=CreateGraphics()) scale=g.DpiX/96f;
-        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        using(var source=typeof(Wizard).Assembly.GetManifestResourceStream("Logo.svg"))logo.Load(source);
+        using(var icons=typeof(Wizard).Assembly.GetManifestResourceStream("App.ico"))
+            Icon=new Icon(icons,S(16),S(16));
         Text="File Converter "+Edition+L(remove?" 卸载":" 安装",remove?" Uninstall":" Setup");
         FormBorderStyle=FormBorderStyle.FixedSingle;
         MaximizeBox=false;
@@ -368,7 +371,7 @@ internal sealed class Wizard : Form
         using(var tint=new SolidBrush(Color.FromArgb(40,accent)))g.FillRectangle(tint,banner);
         using(var pen=new Pen(Color.FromArgb(dark?18:120,255,255,255),S(16)))
             for(int i=0;i<3;i++)g.DrawEllipse(pen,S(350+42*i),S(-66),S(210),S(210));
-        g.DrawIcon(Icon,new Rectangle(S(34),S(24),S(64),S(64)));
+        LogoArt.Draw(g,logo,new Rectangle(S(34),S(24),S(64),S(64)));
         Draw(g,"File Converter",116,26,370,38,19,ink,true);
         Draw(g,Edition+"    ·    "+Assembly.GetExecutingAssembly().GetName().Version.ToString(3)+"    ·    Windows x64",117,66,370,28,10,muted,false);
         Draw(g,heading,34,137,468,38,16,ink,true);

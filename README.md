@@ -28,7 +28,7 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 0.1.4 起，MSI 安装主程序时无需启动 WinUI 窗口。开发包在 Windows 11 环境尝试注册现代菜单，失败时仍会安装经典菜单。可在设置中查看注册提示并重试。安装程序不会自动启用开发者模式。
 
-运行 `FileConverter-1.2.2-Lite-Setup-x64.exe` 或 `FileConverter-1.2.2-Full-Setup-x64.exe`。安装窗口显示当前版本与三种安装方式。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
+运行 `FileConverter-1.2.3-Lite-Setup-x64.exe` 或 `FileConverter-1.2.3-Full-Setup-x64.exe`。安装窗口显示当前版本与三种安装方式。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
 
 ## 输出和历史
 
@@ -132,3 +132,7 @@ Thanks to Idael Cardoso for his work on CD Audio ripper. [Code project link](htt
 
 File Converter is licensed under the GPL version 3 License.
 For more information check the LICENSE.md file in your installation folder or the [gnu website](https://www.gnu.org/licenses/gpl.html).
+
+## 应用图标
+
+应用标题栏、关于弹窗和安装器横幅共用 src/App/Logo.svg。安装器使用 Installer/LogoArt.cs 绘制该图中的圆角渐变矩形和折线，新增图形类型时须同步更新绘制代码。修改图标后，在仓库根目录运行 Windows PowerShell 命令 powershell.exe -NoProfile -File Installer/Icon.ps1 重新生成 Windows 所需的 App.ico 与身份包 Logo.png，再发布两个版本。

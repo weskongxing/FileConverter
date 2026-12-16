@@ -221,7 +221,7 @@ public sealed partial class App : Application
         var layout=new Grid{IsTabStop=true,Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent)};
         layout.RowDefinitions.Add(new(){Height=GridLength.Auto});layout.RowDefinitions.Add(new());
 
-        var logo=new Image{Width=20,Height=20,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Logo.png")))};
+        var logo=new Image{Width=20,Height=20,Source=new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource(new Uri(Path.Combine(AppContext.BaseDirectory,"Logo.svg")))};
         var header=Row(new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={logo,Text(title,13)}});
         w.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"App.ico"));header.Height=42;header.Margin=new Thickness(16,0,128,0);
         var titleRow=new Grid();

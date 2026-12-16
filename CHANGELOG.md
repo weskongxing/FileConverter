@@ -1,5 +1,9 @@
 # Change Log
 
+## 1.2.3 · 2026-12-16
+
+- Render the application logo from SVG in WinUI and setup. Generate system icon sizes from the same artwork and request a DPI-matched tray icon.
+
 ## 1.2.2 · 2026-12-16
 
 - Clear the setup option background on every repaint to prevent overlapping labels, stale selection marks and black rectangles. Use a circular keyboard focus indicator.

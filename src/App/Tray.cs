@@ -30,16 +30,18 @@ sealed class Tray: IDisposable
     [DllImport("user32.dll")]static extern int TrackPopupMenu(nint menu,uint flags,int x,int y,int reserved,nint h,nint rect);
     [DllImport("user32.dll")]static extern bool DestroyMenu(nint menu);
     [DllImport("user32.dll")]static extern bool SetForegroundWindow(nint h);
-    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern uint ExtractIconExW(string path,int index,nint[] large,[Out] nint[] small,uint count);
+    [DllImport("user32.dll")]static extern uint GetDpiForSystem();
+    [DllImport("user32.dll")]static extern int GetSystemMetricsForDpi(int index,uint dpi);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern nint LoadImageW(nint module,string path,uint type,int width,int height,uint flags);
     readonly nint owned;
     Icon icon; readonly Hook hook;
     public bool Ready {get;}
     public Tray(Window window,Action open,Action tasks,Action cancel,Func<bool> running)
     {
         var h=WindowNative.GetWindowHandle(window);
-        var small=new nint[1];
-        ExtractIconExW(Environment.ProcessPath,0,null,small,1);
-        owned=small[0];
+        var dpi=GetDpiForSystem();
+        owned=LoadImageW(0,System.IO.Path.Combine(AppContext.BaseDirectory,"App.ico"),1,
+            GetSystemMetricsForDpi(49,dpi),GetSystemMetricsForDpi(50,dpi),0x10);
         var restart=RegisterWindowMessageW("TaskbarCreated");
         icon=new(){size=(uint)Marshal.SizeOf<Icon>(),hwnd=h,id=1,flags=7,message=0x8041,image=owned!=0?owned:LoadIconW(0,32512),tip="File Converter"};
         hook=(hw,m,w,l,id,d)=>{

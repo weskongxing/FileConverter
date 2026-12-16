@@ -1,5 +1,9 @@
 # File Converter 开发版验收记录
 
+## 1.2.3 · 2026-12-16
+
+- Full 和 Lite 的 SetupLogo.ps1 测试通过，均含 22 档 ICO，矢量绘制尺寸 64、96、128、256 像素。核对了安装器、Full 标题栏和关于弹窗。Pages.ps1 切换转换预设时 UI Automation Select 报空引用，整套遍历未通过。
+
 ## 1.2.2 · 2026-12-16
 
 - tests/SetupPaint.ps1 使用两种初始底色比较每次重绘结果。旧版 Full 1.2.1 首行失败，新版 Full 和 Lite 各通过中英文各 18 次切换。核对了深色界面，未在 VMware 内测试。
