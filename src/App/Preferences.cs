@@ -66,7 +66,8 @@ public sealed partial class App
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
             body.Children.Add(Card(Row(Caption(L("资源管理器右键菜单","File Explorer context menu"),L("部分 Windows 版本会将扩展收起到“应用扩展”中。","Windows may group commands under App extensions.")),Button(L("系统设置","System settings"),()=>Try(()=>Process.Start(new ProcessStartInfo("ms-settings:personalization-contextmenu"){UseShellExecute=true}))))));
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)){
-            var installed=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\weskongxing\FileConverter","InstallPath",null) as string;
+            var installed=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\weskongxing\FileConverter","InstallPath",null) as string
+                ?? Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\Software\weskongxing\FileConverter","InstallPath",null) as string;
             if(string.Equals(installed?.TrimEnd('\\'),AppContext.BaseDirectory.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)){
                 try{_ = Windows.ApplicationModel.Package.Current.Id.Name;}
                 catch(Exception){

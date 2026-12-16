@@ -15,6 +15,42 @@ using System.Runtime.InteropServices;
 
 internal static class Setup
 {
+    internal static string Existing(bool machine)
+    {
+        string root=machine?"HKEY_LOCAL_MACHINE":"HKEY_CURRENT_USER";
+        return Microsoft.Win32.Registry.GetValue(root+@"\Software\weskongxing\FileConverter","InstallPath",null) as string;
+    }
+
+    internal static string DefaultPath(bool machine)
+    {
+        return Existing(machine) ?? Path.Combine(Environment.GetFolderPath(machine?
+            Environment.SpecialFolder.ProgramFiles:Environment.SpecialFolder.LocalApplicationData),
+            "weskongxing","FileConverterApp");
+    }
+
+    internal static bool HasContent(string path)
+    {
+        // Uninstall may leave empty resource directories. Never follow directory junctions.
+        foreach (var entry in new DirectoryInfo(path).EnumerateFileSystemInfos())
+        {
+            if (!(entry is DirectoryInfo) || (entry.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                HasContent(entry.FullName)) return true;
+        }
+        return false;
+    }
+
+    internal static string Normalize(string path)
+    {
+        path=path.Trim();
+        if(path.Length<4 || !char.IsLetter(path[0]) || path[1]!=':' || path[2]!='\\' ||
+            path.IndexOfAny(Path.GetInvalidPathChars())>=0 || path.IndexOfAny(new[]{'*','?','"','/'})>=0)
+            throw new ArgumentException();
+        var full=Path.GetFullPath(path).TrimEnd('\\');
+        if(full.Length<4 || full.Length>200 || full.Substring(2).Contains(":") ||
+           !Directory.Exists(Path.GetPathRoot(full)) || File.Exists(full))throw new ArgumentException();
+        return full;
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
@@ -30,7 +66,8 @@ internal static class Setup
             }
         }
 
-        if (quiet) return Run(classic, uninstall, null);
+        bool machine=Existing(false)==null && Existing(true)!=null;
+        if (quiet) return Run(classic, uninstall, null, machine, DefaultPath(machine));
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         Application.EnableVisualStyles();
         using (var window = new Wizard(classic, uninstall))
@@ -43,7 +80,7 @@ internal static class Setup
     [DllImport("user32.dll")]
     static extern bool SetProcessDpiAwarenessContext(IntPtr context);
 
-    internal static int Run(bool classic, bool uninstall, Wizard window)
+    internal static int Run(bool classic, bool uninstall, Wizard window, bool machine, string directory)
     {
         var stem = Path.Combine(Path.GetTempPath(), "FileConverter-" + Guid.NewGuid().ToString("N"));
         var package = stem + ".msi";
@@ -60,10 +97,13 @@ internal static class Setup
             }
             var options = (uninstall ? "/x " : "/i ") + "\"" + package + "\" /norestart /L*v \"" + log + "\"";
             options += " /qn";
+            options += " ALLUSERS=2 MSIINSTALLPERUSER=" + (machine ? "\"\"" : "1");
+            if (!uninstall)
+                options += " INSTALLFOLDER=\"" + Normalize(directory) + "\"";
             if (window != null) window.Installing();
             if (classic && !uninstall) options += " FC_CLASSIC_ONLY=1";
             using (var installer = Process.Start(new ProcessStartInfo(
-                Path.Combine(Environment.SystemDirectory, "msiexec.exe"), options) { UseShellExecute = false, CreateNoWindow = true }))
+                Path.Combine(Environment.SystemDirectory, "msiexec.exe"), options) { UseShellExecute = machine, Verb = machine ? "runas" : "", CreateNoWindow = true }))
             {
                 installer.WaitForExit();
                 return installer.ExitCode;
@@ -98,6 +138,10 @@ internal sealed class Wizard : Form
     readonly bool classic, uninstall;
     readonly bool zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
     readonly Button primary = new Button(), secondary = new Button();
+    readonly RadioButton user = new RadioButton(), global = new RadioButton();
+    readonly TextBox path = new TextBox();
+    readonly Button browse = new Button();
+    readonly Panel choices = new Panel();
     readonly ProgressBar progress = new ProgressBar();
     readonly Color accent = Color.FromArgb(0, 99, 177);
     readonly Color ink = Color.FromArgb(24, 36, 56);
@@ -119,7 +163,7 @@ internal sealed class Wizard : Form
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.None;
         DoubleBuffered=true;
-        ClientSize=new Size(S(536),S(374));
+        ClientSize=new Size(S(536),S(remove?374:492));
         BackColor=Color.White;
         Font=new Font(zh?"Microsoft YaHei UI":"Segoe UI",10);
         heading=remove?L("卸载 File Converter","Uninstall File Converter"):L("安装 File Converter","Install File Converter");
@@ -128,6 +172,33 @@ internal sealed class Wizard : Form
             L("已包含 .NET 10 运行时，安装后即可离线使用。","Includes the .NET 10 runtime for offline use.");
         Configure(primary,370,remove?L("卸载","Uninstall"):L("安装","Install"),true);
         Configure(secondary,234,L("取消","Cancel"),false);
+        bool machine=Setup.Existing(false)==null && Setup.Existing(true)!=null;
+        global.Checked=machine;
+        user.Checked=!machine;
+        if(!remove)
+        {
+            choices.SetBounds(S(34),S(234),S(468),S(150));
+            user.Text=L("为我安装","Just for me");
+            global.Text=L("全局安装（需要管理员权限）","All users (administrator required)");
+            user.SetBounds(0,0,S(153),S(33));
+            global.SetBounds(S(160),0,S(308),S(33));
+            var label=new Label{Text=L("安装位置","Install location"),ForeColor=muted};
+            label.SetBounds(0,S(49),S(300),S(24));
+            path.AccessibleName=label.Text;
+            path.Text=Setup.DefaultPath(machine);
+            path.SetBounds(0,S(80),S(368),S(30));
+            browse.Text=L("浏览…","Browse…");
+            browse.SetBounds(S(378),S(77),S(90),S(32));
+            browse.FlatStyle=FlatStyle.Flat;
+            browse.FlatAppearance.BorderColor=Color.Gainsboro;
+            browse.Click+=delegate {
+                using(var pick=new FolderBrowserDialog{SelectedPath=path.Text,Description=label.Text})
+                    if(pick.ShowDialog(this)==DialogResult.OK)path.Text=pick.SelectedPath;
+            };
+            global.CheckedChanged+=delegate {path.Text=Setup.DefaultPath(global.Checked);};
+            choices.Controls.AddRange(new Control[]{user,global,label,path,browse});
+            Controls.Add(choices);
+        }
         AcceptButton=primary; CancelButton=secondary;
         secondary.Click+=delegate { Close(); };
         primary.Click+=Start;
@@ -140,7 +211,7 @@ internal sealed class Wizard : Form
 
     void Configure(Button b,int x,string title,bool main)
     {
-        b.SetBounds(S(x),S(315),S(132),S(37));
+        b.SetBounds(S(x),ClientSize.Height-S(59),S(132),S(37));
         b.Text=title;
         b.BackColor=main?accent:Color.FromArgb(239,243,248);
         b.ForeColor=main?Color.White:ink;
@@ -185,8 +256,8 @@ internal sealed class Wizard : Form
         Draw(g,Edition+"    ·    "+Assembly.GetExecutingAssembly().GetName().Version.ToString(3)+"    ·    Windows x64",117,66,370,28,10,muted,false);
         Draw(g,heading,34,137,468,38,16,ink,true);
         Draw(g,detail,34,183,468,68,11,muted,false);
-        if(!busy && !finished)Draw(g,classic?L("仅安装经典右键菜单","Classic Explorer menu only"):L("仅对当前用户生效","For the current user"),34,254,468,28,10,muted,false);
-        g.DrawLine(Pens.Gainsboro,0,S(292),ClientSize.Width,S(292));
+        if(uninstall && !busy && !finished)Draw(g,global.Checked?L("所有用户","All users"):L("仅对当前用户生效","For the current user"),34,254,468,28,10,muted,false);
+        g.DrawLine(Pens.Gainsboro,0,ClientSize.Height-S(82),ClientSize.Width,ClientSize.Height-S(82));
     }
 
     void UpdatePage(string title,string description)
@@ -217,11 +288,37 @@ internal sealed class Wizard : Form
             return;
         }
         if(busy)return;
+        bool machine=global.Checked;
+        var directory=path.Text;
+        if(!uninstall)
+        {
+            try
+            {
+                directory=Setup.Normalize(directory);
+                var existing=Setup.Existing(machine);
+                if(Setup.Existing(!machine)!=null && existing==null){
+                    MessageBox.Show(this,L("请先卸载另一安装范围的版本，个人设置会保留。","Uninstall the other scope first. Personal settings will be kept."));
+                    return;
+                }
+                if(Directory.Exists(directory) && Setup.HasContent(directory) &&
+                    !string.Equals(directory,(existing??"").TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)){
+                    MessageBox.Show(this,L("请选择一个空文件夹，或在路径末尾添加新的子目录。","Select an empty folder or append a new subfolder."));
+                    return;
+                }
+            }
+            catch(Exception){
+                MessageBox.Show(this,L("请输入有效的本地安装路径（最多 200 个字符）。","Enter a valid local folder path (up to 200 characters)."));
+                return;
+            }
+        }
+        choices.Visible=false;
+        ClientSize=new Size(S(536),S(374));
+        primary.Top=secondary.Top=ClientSize.Height-S(59);
         busy=true;
         primary.Enabled=secondary.Enabled=false;
         progress.Visible=true;
         UpdatePage(L("正在准备","Preparing"),L("正在解包，请稍候。","Unpacking files. Please wait."));
-        Result=await Task.Run(()=>Setup.Run(classic,uninstall,this));
+        Result=await Task.Run(()=>Setup.Run(classic,uninstall,this,machine,directory));
         finished=true;busy=false;progress.Visible=false;
         primary.Enabled=secondary.Enabled=true;
         bool ok=Result==0 || Result==3010;

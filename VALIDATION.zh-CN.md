@@ -1,5 +1,10 @@
 # File Converter 开发版验收记录
 
+## 0.1.10 · 2026-12-16
+
+- Lite 默认用户目录和 Full 中文带空格自定义目录均通过交互安装与卸载，退出码均为 0，未检测到终端窗口。卸载后检查了主程序、经典菜单和现代菜单注册，均已清除。
+- 已验证切换全局安装后默认路径指向 Program Files，并检查两个 MSI 的双范围属性。当前测试进程无管理员权限，尚未实测全局安装及跨账户使用。
+
 ## 0.1.9 · 2026-12-16
 
 通过 tests/Install.ps1 -Interactive -Edition Full 和 Lite 分别执行实际安装、卸载，点击自定义安装器按钮并核对应用启动、右键注册和配置。四次操作退出码均为 0。tests/SetupWindow.ps1 监听 EVENT_OBJECT_SHOW，两种终端窗口类 ConsoleWindowClass 和 CASCADIA_HOSTING_WINDOW_CLASS 显示计数均为 0。两版均有 10 个文件完成压缩。检查 Full 中文版安装首页截图。未覆盖其他电脑、旧版卸载器或系统安全提示。

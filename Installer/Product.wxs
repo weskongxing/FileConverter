@@ -1,8 +1,8 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
- <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="0.1.9" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUser">
+ <Package Name="File Converter $(var.Edition)" Manufacturer="weskongxing" Version="0.1.10" Language="1033" UpgradeCode="A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4" Scope="perUserOrMachine">
   <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of File Converter is installed."/>
   <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
-  <StandardDirectory Id="LocalAppDataFolder">
+  <StandardDirectory Id="ProgramFiles64Folder">
    <Directory Id="Developer" Name="weskongxing">
     <Directory Id="INSTALLFOLDER" Name="FileConverterApp"/>
    </Directory>
@@ -17,12 +17,13 @@
     <File Id="Exe" Source="bin\$(var.PayloadName)\FileConverter.exe">
      <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="File Converter (WinUI 3)" WorkingDirectory="INSTALLFOLDER" Advertise="no"/>
     </File>
-    <RegistryValue Root="HKCU" Key="Software\weskongxing\FileConverter" Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
-    <RegistryValue Root="HKCU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Type="string" Value="[INSTALLFOLDER]FileConverterShell.dll"/>
-    <RegistryValue Root="HKCU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment"/>
-    <RegistryValue Root="HKCU" Key="Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter" Type="string" Value="{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}"/>
+    <RegistryValue Root="HKMU" Key="Software\weskongxing\FileConverter" Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
+    <RegistryValue Root="HKMU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Type="string" Value="[INSTALLFOLDER]FileConverterShell.dll"/>
+    <RegistryValue Root="HKMU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment"/>
+    <RegistryValue Root="HKMU" Key="Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter" Type="string" Value="{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}"/>
    </Component>
   </Feature>
+  <Property Id="INSTALLFOLDER" Secure="yes"/>
   <Property Id="FC_CLASSIC_ONLY" Secure="yes"/>
   <Binary Id="Worker" SourceFile="bin\Worker-$(var.Edition).exe"/>
   <CustomAction Id="AddIdentity" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="ignore"

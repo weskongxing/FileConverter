@@ -1,5 +1,9 @@
 # Change Log
 
+## 0.1.10 · 2026-12-16
+
+- Choose current-user or all-users installation, edit the destination or browse for a local folder, and reuse registered paths during upgrades.
+
 ## 0.1.9 · 2026-12-16
 
 - Add a bilingual setup window for Lite and Full, with progress, completion and error states.

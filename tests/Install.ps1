@@ -1,17 +1,29 @@
-param([switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu,[switch]$Interactive)
+﻿param([switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu,[switch]$Interactive,[switch]$CustomPath,[switch]$Machine)
 $ErrorActionPreference='Stop'
 $version=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Version
 $release=$version -replace '\.0$',''
 $root=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverterApp'
+$destination=''
+if($Machine){
+ if(!([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))){throw 'Global test requires an elevated account'}
+ $root=Join-Path $env:ProgramFiles 'weskongxing\FileConverterApp'
+}
+if($CustomPath){$root=Join-Path $env:LOCALAPPDATA ("FC test 路径 "+[guid]::NewGuid());$destination=$root}
+if($Machine -or $CustomPath){$Interactive=$true}
+if((Test-Path 'HKLM:\Software\weskongxing\FileConverter') -or (Test-Path 'HKCU:\Software\weskongxing\FileConverter')){throw 'Existing installation key'}
 $config=Join-Path $env:LOCALAPPDATA 'weskongxing/FileConverter'
 $menu='HKCU:\Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter'
 $shortcut="$env:APPDATA\Microsoft\Windows\Start Menu\Programs\File Converter (WinUI 3).lnk"
 $package='weskongxing.FileConverter'
+if($Machine){
+ $menu=$menu.Replace('HKCU:','HKLM:')
+ $shortcut="$env:ProgramData\Microsoft\Windows\Start Menu\Programs\File Converter (WinUI 3).lnk"
+}
 if((Get-AppxPackage -Name $package) -or ((Test-Path $root) -and (Get-ChildItem -LiteralPath $root -Force -Recurse -File)) -or (Test-Path -LiteralPath $menu) -or (Test-Path $shortcut)){throw 'An existing installation was detected. Use a clean test account.'}
 function Invoke-TestInstaller([string]$mode,[string]$variant){
  $setup=(Resolve-Path "Installer/bin/FileConverter-$release-$variant-Setup-x64.exe").Path
  if($Interactive){
-    & "$PSScriptRoot/SetupWindow.ps1" -Exe $setup -Remove:($mode -eq 'x')
+    & "$PSScriptRoot/SetupWindow.ps1" -Exe $setup -Destination $destination -Machine:$Machine -Remove:($mode -eq 'x')
     return
  }
  $options='/quiet'
