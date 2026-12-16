@@ -16,7 +16,7 @@ namespace FileConverter
         public string InterfaceLanguage { get; set; } = "System";
         public string Theme { get; set; } = "Default";
         public string Material { get; set; } = "Mica";
-        public string Accent { get; set; } = "";
+        public string Accent { get; set; } = "#0078D4";
         public bool DisplayPresetIcons { get; set; } = true;
         public string CloseMode { get; set; } = "Ask";
         public const int Version = 4;

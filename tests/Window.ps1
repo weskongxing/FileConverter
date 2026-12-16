@@ -1,4 +1,4 @@
-param([string]$Exe)
+﻿param([string]$Exe)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -29,6 +29,34 @@ try{
  if($after.Count -ne 1 -or $before[0].Current.NativeWindowHandle -ne $after[0].Current.NativeWindowHandle){throw 'Window was duplicated'}
  if(@(Get-ChildItem $env:FC_TEST_HOME -Filter *.png).Count -ne 2){throw 'Missing outputs'}
  'PASS single window + two outputs'
+ $history="$env:FC_TEST_HOME/History.json"
+ function Assert-HistoryCount($expected){
+   $rows=@(Get-Content $history -Raw -Encoding UTF8|ConvertFrom-Json|ForEach-Object {foreach($item in $_){$item}})
+   if($rows.Count -ne $expected){throw "Expected $expected history entries, got $($rows.Count)"}
+ }
+ Assert-HistoryCount 2
+ $null=$proc.CloseMainWindow()
+ if(!$proc.WaitForExit(5000)){throw 'Progress window did not close'}
+ $proc=Start-Process -WindowStyle Hidden -FilePath $Exe -PassThru
+ Start-Sleep 4
+ $main=@(Get-ConverterWindows)[0]
+ function Find-TestElement($label){
+   $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$label)
+   $main.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)
+ }
+ function Invoke-TestButton($label){
+   (Find-TestElement $label).GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+   Start-Sleep -Milliseconds 750
+ }
+ (Find-TestElement '历史任务').GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+ Start-Sleep -Milliseconds 750
+ Invoke-TestButton '删除'
+ Assert-HistoryCount 1
+ Invoke-TestButton '全部删除'
+ Invoke-TestButton '删除'
+ Assert-HistoryCount 0
+ if(!(Test-Path $bmp) -or @(Get-ChildItem $env:FC_TEST_HOME -Filter *.png).Count -ne 2){throw 'History removal touched files'}
+ 'PASS history survives restart, individual and bulk removal preserve files'
 }finally{
  if(!$proc.HasExited){$null=$proc.CloseMainWindow(); if(!$proc.WaitForExit(4000)){Stop-Process -Id $proc.Id}}
 }

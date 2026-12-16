@@ -11,8 +11,13 @@ using FileConverter;
 namespace Fluent;
 public sealed partial class App
 {
-    static FontIcon Glyph(string glyph,int size=22)=>new(){Glyph=glyph,FontSize=size,
-        Foreground=Current is App app && !string.IsNullOrEmpty(app.cfg?.Accent)?new SolidColorBrush(AccentColor(app.cfg.Accent)):new SolidColorBrush(new Windows.UI.ViewManagement.UISettings().GetColorValue((Current as App)?.cfg?.Theme=="Light"?Windows.UI.ViewManagement.UIColorType.AccentDark1:Windows.UI.ViewManagement.UIColorType.AccentLight2))};
+    static FontIcon Glyph(string glyph,int size=22){
+        var icon=new FontIcon{Glyph=glyph,FontSize=size};
+        void Sync()=>icon.Foreground=new SolidColorBrush(icon.ActualTheme==ElementTheme.Dark?Colors.White:Colors.Black);
+        icon.Loaded+=(_,_)=>Sync();
+        icon.ActualThemeChanged+=(_,_)=>Sync();
+        return icon;
+    }
     static StackPanel Caption(string name,string note)
     {
         var p=Column(3);p.VerticalAlignment=VerticalAlignment.Center;
@@ -83,10 +88,28 @@ public sealed partial class App
     {
         var panel=Column(12);
         var read=Editors(preset,panel);
+        var folder=Field(null,preset.OutputDirectory);
+        folder.PlaceholderText=L("留空保存到原文件目录","Leave blank for source folder");
+        var browse=Button(L("浏览","Browse"),async ()=>{
+            var picker=new Windows.Storage.Pickers.FolderPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker,WinRT.Interop.WindowNative.GetWindowHandle(main));
+            picker.FileTypeFilter.Add("*");
+            var selected=await picker.PickSingleFolderAsync();
+            if(selected!=null)folder.Text=selected.Path;
+        });
+        panel.Children.Insert(0,Row(folder,browse));
+        panel.Children.Insert(0,Text(L("输出目录","Output folder")));
         var dialog=new ContentDialog{Title=preset.FullName,Content=Scroll(panel),XamlRoot=page.XamlRoot,
             PrimaryButtonText=group?L("应用到本组","Apply to group"):L("应用","Apply"),CloseButtonText=L("返回","Back"),DefaultButton=ContentDialogButton.Primary};
         dialog.PrimaryButtonClick+=(_,e)=>{
-            try{apply(read());}
+            try{
+                var path=folder.Text.Trim().Trim('"');
+                if(path.Length>0 && (!System.IO.Path.IsPathFullyQualified(path)||System.IO.File.Exists(path)))
+                    throw new ArgumentException(L("请输入完整的目录路径","Enter an absolute folder path"));
+                var edited=read();
+                edited.OutputDirectory=path.Length==0?"":System.IO.Path.GetFullPath(path);
+                apply(edited);
+            }
             catch(Exception ex){e.Cancel=true;panel.Children.Insert(0,Text(ex.Message));}
         };
         await dialog.ShowAsync();

@@ -48,7 +48,7 @@ sealed class Tray: IDisposable
             if(l==0x202)window.DispatcherQueue.TryEnqueue(()=>open());
             if(l==0x205){
                 var menu=CreatePopupMenu();
-                AppendMenuW(menu,0,1,App.L("显示转换进度","Show progress"));AppendMenuW(menu,0,2,App.L("任务中心","Tasks"));AppendMenuW(menu,0,3,App.L("取消全部…","Cancel all…"));
+                AppendMenuW(menu,0,1,App.L("显示转换进度","Show progress"));AppendMenuW(menu,0,2,App.L("历史任务","History"));AppendMenuW(menu,0,3,App.L("取消全部…","Cancel all…"));
                 GetCursorPos(out var pt);SetForegroundWindow(hw);
                 int n=TrackPopupMenu(menu,0x102,pt.X,pt.Y,0,hw,0);
                 DestroyMenu(menu);

@@ -15,10 +15,11 @@ public sealed class Work
     public volatile string Status="等待中";
     public volatile bool Finished;
     readonly CancellationTokenSource cancel=new();
-    public Work(ConversionPreset preset,string input)
+    public Work(ConversionPreset preset,string input,bool defaultToSource=false)
     {
         Input=input;
         Preset=new ConversionPreset(preset.ShortName,preset){InputPostConversionAction=preset.InputPostConversionAction};
+        if(defaultToSource)Preset.OutputDirectory??="";
     }
 
     public void Cancel()

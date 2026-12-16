@@ -1,5 +1,11 @@
 # Change Log
 
+## 0.1.1 · 2026-12-16
+
+- Apply the app accent to controls, use monochrome interface icons and move pane navigation to the title bar.
+- Add output folders and local history for completed conversions.
+- Simplify the About dialog and align settings fields.
+
 ## 0.1.0 · 2026-12-16
 
 - Start the independent WinUI 3 x64 release series.

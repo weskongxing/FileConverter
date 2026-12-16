@@ -57,6 +57,7 @@ namespace FileConverter
             this.InputTypes = inputTypeList;
 
             this.outputFileNameTemplate = source.OutputFileNameTemplate;
+            OutputDirectory = source.OutputDirectory;
 
             foreach (KeyValuePair<string, string> conversionSetting in source.settings)
             {
@@ -318,9 +319,15 @@ namespace FileConverter
             }
         }
 
+        [XmlIgnore]
+        public string OutputDirectory { get; set; }
+
         public string GenerateOutputFilePath(string inputFilePath, int numberIndex, int numberMax)
         {
-            return PathHelpers.GenerateFilePathFromTemplate(inputFilePath, this.OutputType, this.OutputFileNameTemplate, numberIndex, numberMax);
+            var generated = PathHelpers.GenerateFilePathFromTemplate(inputFilePath, this.OutputType, this.OutputFileNameTemplate, numberIndex, numberMax);
+            if (OutputDirectory == null) return generated;
+            var directory = string.IsNullOrWhiteSpace(OutputDirectory) ? System.IO.Path.GetDirectoryName(inputFilePath) : OutputDirectory;
+            return System.IO.Path.Combine(directory, System.IO.Path.GetFileName(generated));
         }
 
         public void SetSettingsValue(string settingsKey, string value)

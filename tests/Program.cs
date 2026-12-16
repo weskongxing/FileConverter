@@ -39,6 +39,13 @@ using(var img=new MagickImage(png))
     Check(img.Width==32 && img.Height==24,"size");
     if(args.Length>1){using var baseline=new MagickImage(args[1]);Check(img.Compare(baseline,ErrorMetric.Absolute)==0,"original pixel comparison");}
 }
+var customFolder=Path.Combine(dir,"自定义输出");
+var redirected=new Work(new ConversionPreset("Redirect",preset){OutputDirectory=customFolder},bmp);
+await center.Submit(redirected);
+Check(redirected.Status=="完成" && File.Exists(Path.Combine(customFolder,Path.GetFileName(png))),"custom output directory");
+var original=new Work(new ConversionPreset("Default",preset){OutputDirectory=""},bmp);
+await center.Submit(original);
+Check(original.Status=="完成" && Path.GetDirectoryName(original.Job.OutputFilePath)==dir,"blank directory defaults to source");
 var hash=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(bmp)));
 var jobs=Enumerable.Range(0,18).Select(i=>new Work(preset,bmp)).ToArray();
 await Task.WhenAll(jobs.Select(center.Submit));

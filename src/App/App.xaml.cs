@@ -29,7 +29,6 @@ public sealed partial class App : Application
     Mutex singleton;
     readonly string channel="Weskongxing.FileConverter."+System.Diagnostics.Process.GetCurrentProcess().SessionId+
         (Environment.GetEnvironmentVariable("FC_TEST_HOME")==null?"":".test");
-    readonly List<string> log=new();
     readonly List<string> inputs=new();
     readonly List<Batch> batches=new();
     readonly HashSet<Guid> seen=new();
@@ -119,9 +118,9 @@ public sealed partial class App : Application
             catch(Exception e){error=e.Message;ShowError();return;}
         }
         Directory.CreateDirectory(Home);
-        FileConverter.Diagnostics.Debug.Message+=msg=>{lock(log){if(log.Count>1000)log.RemoveAt(0);log.Add(msg);}};
         try{cfg=service.Read(File.Exists(UserFile)?UserFile:Defaults);Apply(cfg);}
         catch(Exception e){error=e.Message;cfg=service.Read(Defaults);}
+        LoadHistory();
         SetLanguage();
         center=new(cfg.MaximumNumberOfSimultaneousConversions);
         timer.Tick+=(_,_)=>Tick();
@@ -172,14 +171,7 @@ public sealed partial class App : Application
     {
         var b=new Button{Content=label,VerticalAlignment=VerticalAlignment.Center};
         AutomationProperties.SetName(b,label);
-        if(primary){
-            b.Style=(Style)Current.Resources["AccentButtonStyle"];
-            if(Current is App app && !string.IsNullOrEmpty(app.cfg?.Accent)){
-                var color=AccentColor(app.cfg.Accent);
-                b.Background=new SolidColorBrush(color);
-                b.Foreground=new SolidColorBrush(color.R*299+color.G*587+color.B*114>145000?Microsoft.UI.Colors.Black:Microsoft.UI.Colors.White);
-            }
-        }
+        if(primary)b.Style=(Style)Current.Resources["AccentButtonStyle"];
         b.Click+=(_,_)=>click();return b;
     }
     static Grid Row(UIElement left,params UIElement[] rest)
@@ -225,7 +217,20 @@ public sealed partial class App : Application
         var logo=new Image{Width=20,Height=20,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Logo.png")))};
         var header=Row(new StackPanel{Orientation=Orientation.Horizontal,Spacing=10,Children={logo,Text(title,13)}});
         w.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory,"App.ico"));header.Height=42;header.Margin=new Thickness(16,0,128,0);
-        layout.Children.Add(header);w.SetTitleBar(header);
+        var titleRow=new Grid();
+        titleRow.Children.Add(header);
+        if(body is NavigationView pane){
+            pane.IsPaneToggleButtonVisible=false;
+            var toggle=Button(L("切换侧栏","Toggle navigation"),()=>pane.IsPaneOpen=!pane.IsPaneOpen);
+            toggle.Style=(Style)Current.Resources["SubtleButtonStyle"];
+            toggle.Content=new FontIcon{Glyph="\uE700",FontSize=16};
+            toggle.HorizontalAlignment=HorizontalAlignment.Left;
+            toggle.Margin=new Thickness(6,0,0,0);
+            toggle.Width=40;
+            header.Margin=new Thickness(56,0,128,0);
+            titleRow.Children.Add(toggle);
+        }
+        layout.Children.Add(titleRow);w.SetTitleBar(header);
         Grid.SetRow((FrameworkElement)body,1);layout.Children.Add(body);w.Content=layout;
         var titleBar=w.AppWindow.TitleBar;
         titleBar.ButtonBackgroundColor=Microsoft.UI.Colors.Transparent;
@@ -254,7 +259,7 @@ public sealed partial class App : Application
         {
             nav=new NavigationView{IsBackButtonVisible=NavigationViewBackButtonVisible.Collapsed,IsSettingsVisible=false,PaneDisplayMode=NavigationViewPaneDisplayMode.Auto,OpenPaneLength=182,ExpandedModeThresholdWidth=820,Content=Scroll(page)};
             page.Margin=new Thickness(28,20,28,32);
-            string[] labels=[L("文件转换","Convert files"),L("任务中心","Tasks"),L("转换预设","Presets"),L("设置","Settings"),L("关于与帮助","About and help")];
+            string[] labels=[L("文件转换","Convert files"),L("历史任务","History"),L("转换预设","Presets"),L("设置","Settings"),L("关于","About")];
             Symbol[] icons=[Symbol.Home,Symbol.List,Symbol.Library,Symbol.Setting,Symbol.Help];
             for(int i=0;i<3;i++)nav.MenuItems.Add(new NavigationViewItem{Content=labels[i],Icon=new SymbolIcon(icons[i]),Tag=i});
             var about=new NavigationViewItem{Content=labels[4],Icon=new SymbolIcon(icons[4]),Tag=4};
@@ -285,7 +290,7 @@ public sealed partial class App : Application
     }
     void Render(int index)
     {
-        pageRefresh.Clear();page.Children.Clear();
+        page.Children.Clear();
         page.Children.Add(Text(((NavigationViewItem)nav.SelectedItem).Content.ToString(),28));
         if(error!=null){page.Children.Add(new InfoBar{Title=error,Severity=InfoBarSeverity.Error,IsOpen=true});error=null;}
         page.DispatcherQueue.TryEnqueue(()=>HideIdleBars(nav));
@@ -390,7 +395,7 @@ public sealed partial class App : Application
                         foreach(var box in editors)box.SelectedItem=p.FullName;
                     }finally{syncing=false;}
                 };
-                jobs.Add(()=>new Batch(common.SelectedIndex==0?title+L(" · 自定义"," · Custom"):(string)common.SelectedItem,g.Files.Select(f=>new Work(values[f],f)).ToArray()));
+                jobs.Add(()=>new Batch(common.SelectedIndex==0?title+L(" · 自定义"," · Custom"):(string)common.SelectedItem,g.Files.Select(f=>new Work(values[f],f,true)).ToArray()));
             }
             var section=new Expander{Header=header,Content=items,CornerRadius=new CornerRadius(10),IsExpanded=!g.Files.Any(collapsed.Contains),HorizontalAlignment=HorizontalAlignment.Stretch,HorizontalContentAlignment=HorizontalAlignment.Stretch};
             section.Collapsed+=(_,_)=>collapsed.UnionWith(g.Files.Where(inputs.Contains));

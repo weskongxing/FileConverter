@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.Json;
 using System.Linq;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -24,23 +25,56 @@ public sealed partial class App
         if(nav?.SelectedItem is NavigationViewItem {Tag:1})Render(1);
         timer.Start();
     }
-    readonly List<Action> pageRefresh=new();
+    sealed record HistoryEntry(Guid Id,string Input,string Output,DateTimeOffset Completed);
+    readonly HashSet<Guid> recorded=new();
+    List<HistoryEntry> history=new();
+    static string HistoryFile=>Path.Combine(SettingsService.Home,"History.json");
+    void LoadHistory(){
+        try{
+            if(File.Exists(HistoryFile))history=JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(HistoryFile))??new();
+        }catch(Exception ex){error=ex.Message;}
+    }
+    void SaveHistory(){
+        var temp=HistoryFile+".tmp";
+        File.WriteAllText(temp,JsonSerializer.Serialize(history));
+        File.Move(temp,HistoryFile,true);
+    }
+    void RecordFinished(){
+        bool changed=false;
+        foreach(var w in batches.SelectMany(b=>b.Items)){
+            if(!w.Finished||w.Status!="完成"||!recorded.Add(w.Id))continue;
+            history.Add(new(w.Id,w.Input,w.Job.OutputFilePath,DateTimeOffset.Now));
+            changed=true;
+        }
+        if(!changed)return;
+        try{SaveHistory();}catch(Exception e){error=e.Message;}
+        if(nav?.SelectedItem is NavigationViewItem {Tag:1})Render(1);
+    }
+    void RemoveHistory(HashSet<Guid> ids){
+        var old=history;
+        history=old.Where(h=>!ids.Contains(h.Id)).ToList();
+        try{SaveHistory();}catch(Exception e){history=old;error=e.Message;}
+        if(nav.SelectedItem is NavigationViewItem {Tag:1})Render(1);
+    }
     void JobsPage()
     {
-        if(batches.Count==0){
-            page.Children.Add(Card(Row(WithIcon("\uE9F5",Caption(L("还没有转换任务","No tasks yet"),L("在主页选择文件，或通过资源管理器右键菜单开始。","Add files on the home page or start from File Explorer."))),Button(L("选择文件","Add files"),()=>OpenMain(0),true))));
-            return;
-        }
-        page.Children.Add(Button(L("查看统一进度","Show progress"),ShowProgress,true));
-        foreach(var b in batches.AsEnumerable().Reverse())
-        {
-            var panel=Column();panel.Children.Add(Text(b.Title,18));
-            foreach(var w in b.Items){
-                var row=Text("");
-                void Sync()=>row.Text=$"{Path.GetFileName(w.Input)}  ·  {LocalStatus(w.Status)}  {(w.Finished?w.Job?.OutputFilePath:w.Job?.Progress.ToString("P0"))}";
-                Sync();if(!w.Finished)pageRefresh.Add(Sync);panel.Children.Add(row);
-            }
-            page.Children.Add(Card(panel));
+        var view=Button(L("查看任务进度","Show task progress"),ShowProgress,true);
+        view.IsEnabled=batches.Count>0;
+        var clear=Button(L("全部删除","Delete all"),async ()=>{
+            var ids=history.Select(h=>h.Id).ToHashSet();
+            var dlg=new ContentDialog{XamlRoot=page.XamlRoot,RequestedTheme=page.ActualTheme,
+                Title=L("删除全部历史记录？","Clear all history?"),
+                Content=L("保留原文件和转换结果。","Source and output files will be kept."),
+                PrimaryButtonText=L("删除","Delete"),CloseButtonText=L("取消","Cancel")};
+            if(await dlg.ShowAsync()==ContentDialogResult.Primary)RemoveHistory(ids);
+        });
+        clear.IsEnabled=history.Count>0;
+        page.Children.Add(Row(view,clear));
+        if(history.Count==0)page.Children.Add(Card(Text(L("还没有已完成的任务","No completed tasks yet"))));
+        foreach(var h in history.AsEnumerable().Reverse()){
+            var caption=Caption(Path.GetFileName(h.Input)+"  →  "+Path.GetFileName(h.Output),
+                h.Completed.ToLocalTime().ToString("g")+"   ·   "+h.Output);
+            page.Children.Add(Card(Row(caption,Button(L("删除","Delete"),()=>RemoveHistory(new(){h.Id})))));
         }
     }
     void ShowProgress()
@@ -50,7 +84,7 @@ public sealed partial class App
             var root=new Grid{Margin=new Thickness(22),RowSpacing=16};
             root.RowDefinitions.Add(new(){Height=GridLength.Auto});root.RowDefinitions.Add(new());root.RowDefinitions.Add(new(){Height=GridLength.Auto});
             root.Children.Add(totals);var scroll=Scroll(progress);Grid.SetRow(scroll,1);root.Children.Add(scroll);
-            var actions=Row(Button(L("打开任务中心","Open tasks"),()=>OpenMain(1)),Button(L("后台运行","Run in background"),HideProgress),Button(L("取消全部","Cancel all"),ConfirmExit));
+            var actions=Row(Button(L("历史任务","History"),()=>OpenMain(1)),Button(L("后台运行","Run in background"),HideProgress),Button(L("取消全部","Cancel all"),ConfirmExit));
             Grid.SetRow(actions,2);root.Children.Add(actions);
             monitor=Frame(L("File Converter · 转换进度","File Converter · Progress"),730,610,root);
             monitor.AppWindow.Closing+=(_,e)=>{if(!quitting){e.Cancel=true;AskClose();}};
@@ -89,7 +123,7 @@ public sealed partial class App
     void UpdateRows()
     {
         foreach(var show in refresh)show();
-        foreach(var show in pageRefresh)show();
+        RecordFinished();
         var jobs=batches.SelectMany(b=>b.Items).ToArray();
         totals.Text=English?$"Total {jobs.Length}    ·    Running {jobs.Count(w=>!w.Finished&&w.Job!=null)}    ·    Queued {jobs.Count(w=>!w.Finished&&w.Job==null)}    ·    Finished {jobs.Count(w=>w.Finished)}":$"共 {jobs.Length} 项    ·    运行 {jobs.Count(w=>!w.Finished&&w.Job!=null)}    ·    等待 {jobs.Count(w=>!w.Finished&&w.Job==null)}    ·    已结束 {jobs.Count(w=>w.Finished)}";
     }
@@ -126,6 +160,7 @@ public sealed partial class App
     void FinishIfIdle()
     {
         if(Running || main?.AppWindow.IsVisible==true || monitor?.AppWindow.IsVisible==true)return;
+        RecordFinished();
         quitting=true;tray?.Dispose();Exit();
     }
     void HideProgress()

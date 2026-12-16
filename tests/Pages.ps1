@@ -1,4 +1,4 @@
-﻿param([string]$Exe,[string]$Screens,[switch]$Grouped,[switch]$Appearance,[switch]$Numeric)
+﻿param([string]$Exe,[string]$Screens,[switch]$Grouped,[switch]$Appearance,[switch]$Numeric,[switch]$Switches,[switch]$Folder)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -8,6 +8,7 @@ $null=[Snapshot]::SetProcessDPIAware()
 $env:FC_TEST_HOME=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("fc-pages-"+[Guid]::NewGuid()))).FullName
 $null=[IO.Directory]::CreateDirectory($Screens)
 $opts=@{}
+if($Folder){$Grouped=$true}
 if($Grouped){
  foreach($id in 1,2){Copy-Item Installer/Identity/Logo.png "$env:FC_TEST_HOME/$id.png"}
  $opts.ArgumentList='"'+$env:FC_TEST_HOME+'\1.png" "'+$env:FC_TEST_HOME+'\2.png"'
@@ -21,7 +22,7 @@ try{
  $tabs=@(Get-Items | Where-Object {$_.Current.ClassName -like "*NavigationViewItem"})
  if($tabs.Count -lt 5){Get-Items|Select-Object -First 20|ForEach-Object {$_.Current.ClassName+" "+$_.Current.Name};throw 'Navigation not found'}
  $order=0,1,2,4,3
- if($Appearance -or $Numeric){$order=@(4)}
+ if($Appearance -or $Numeric -or $Switches){$order=@(4)}
  if($Grouped){$order=@(0)}
  foreach($i in $order){
   $tab=$tabs[$i]
@@ -98,19 +99,31 @@ try{
    if(!(Get-Items|Where-Object {$_.Current.Name -eq 'Apply'})){throw 'Color picker dialog missing'}
    'PASS picker'
   }
-  if($i -eq 3 -and !(Get-Items|Where-Object {$_.Current.Name -eq "使用帮助"})){throw 'About dialog missing'}
+  if($i -eq 3 -and !(Get-Items|Where-Object {$_.Current.Name -eq "https://github.com/weskongxing/FileConverter"})){throw 'About dialog missing'}
+  if($Folder){
+   $options=@(Get-Items|Where-Object {$_.Current.Name -eq "参数" -and $_.Current.ClassName -eq "Button"})
+   $options[1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+   Start-Sleep -Seconds 1
+   if(!(Get-Items|Where-Object {$_.Current.Name -eq '输出目录'})){throw 'Missing output directory'}
+  }
+  if($Switches){
+   $scroll=Get-Items|Where-Object {$_.Current.ClassName -eq 'ScrollViewer' -and $_.Current.BoundingRectangle.Width -gt 480}|Select-Object -First 1
+   $scroll.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1,100)
+   Start-Sleep -Milliseconds 800
+  }
   $rect=$win.Current.BoundingRectangle
   $img=New-Object Drawing.Bitmap ([int]$rect.Width),([int]$rect.Height)
   $g=[Drawing.Graphics]::FromImage($img)
   $dc=$g.GetHdc()
   $null=[Snapshot]::PrintWindow($proc.MainWindowHandle,$dc,2)
   $g.ReleaseHdc($dc);$g.Dispose()
-  $name=if($Appearance){"picker.png"}elseif($Grouped){"group.png"}else{"page-$i.png"}
+  $name=if($Folder){"folder.png"}elseif($Switches){"switches.png"}elseif($Appearance){"picker.png"}elseif($Grouped){"group.png"}else{"page-$i.png"}
   $img.Save((Join-Path $Screens $name),[Drawing.Imaging.ImageFormat]::Png)
   $img.Dispose()
   if($Appearance){
    $follow=Get-Items|Where-Object {$_.Current.ClassName -eq 'ToggleSwitch' -and $_.Current.Name -eq 'System'}|Select-Object -First 1
-   $follow.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+   $toggleColor=$follow.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+   if($toggleColor.Current.ToggleState -eq "On"){$toggleColor.Toggle()}
    Start-Sleep -Milliseconds 300
    $apply=Get-Items|Where-Object {$_.Current.ClassName -eq 'Button' -and $_.Current.Name -eq 'Apply'}|Select-Object -First 1
    $apply.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -118,7 +131,19 @@ try{
    if(([xml][IO.File]::ReadAllText($file)).Settings.Accent -notmatch '^#[0-9A-F]{6}$'){throw 'Accent not saved'}
    'PASS accent saved'
   }
-  if($Grouped){
+  if($Folder){
+   $editor=Get-Items|Where-Object {$_.Current.ClassName -eq "TextBox"}|Select-Object -First 1
+   $editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue("$env:FC_TEST_HOME/redirect")
+   foreach($label in '应用','开始转换'){
+    $btn=Get-Items|Where-Object {$_.Current.Name -eq $label -and $_.Current.ClassName -eq 'Button'}|Select-Object -First 1
+    $btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Start-Sleep -Seconds 1
+   }
+   Start-Sleep 2
+   if(!(Test-Path "$env:FC_TEST_HOME/redirect/1.gif") -or !(Test-Path "$env:FC_TEST_HOME/2.gif")){throw 'Per-file output paths failed'}
+   'PASS isolated output directories'
+  }
+  if($Grouped -and !$Folder){
    $boxes=@(Get-Items|Where-Object {$_.Current.ClassName -eq "ComboBox"})
    if($boxes.Count -ne 3){throw "Expected three format selectors, got $($boxes.Count)"}
    function Select-Format($box,$index){

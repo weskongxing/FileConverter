@@ -41,14 +41,46 @@ public sealed partial class App
     void Recolor(Grid root,bool solid){
         bool dark=root.ActualTheme==ElementTheme.Dark;
         root.Background=new SolidColorBrush(!solid?Microsoft.UI.Colors.Transparent:dark?Color.FromArgb(255,32,32,32):Color.FromArgb(255,246,246,246));
-        string[] keys=["AccentFillColorDefaultBrush","AccentFillColorSecondaryBrush","AccentFillColorTertiaryBrush","AccentTextFillColorPrimaryBrush","AccentControlElevationBorderBrush","AccentFillColorSelectedTextBackgroundBrush","SystemControlHighlightAccentBrush"];
-        foreach(var key in keys){
-            if(string.IsNullOrEmpty(cfg.Accent)){if(root.Resources.ContainsKey(key))root.Resources.Remove(key);continue;}
-            var c=AccentColor(cfg.Accent);
-            if(key.Contains("Secondary"))c.A=225;
-            if(key.Contains("Tertiary"))c.A=200;
-            root.Resources[key]=new SolidColorBrush(c);
+        var accent=AccentColor(cfg.Accent);
+        var focusBrush=new LinearGradientBrush{
+            MappingMode=BrushMappingMode.Absolute,StartPoint=new(0,0),EndPoint=new(0,2),
+            RelativeTransform=new ScaleTransform{ScaleY=-1,CenterY=.5}};
+        focusBrush.GradientStops.Add(new GradientStop{Offset=1,Color=accent});
+        focusBrush.GradientStops.Add(new GradientStop{Offset=1,Color=Color.FromArgb(32,128,128,128)});
+        Resources["TextControlBorderBrushFocused"]=focusBrush;
+        Resources["TextControlElevationBorderFocusedBrush"]=focusBrush;
+        root.Resources["TextControlBorderBrushFocused"]=focusBrush;
+        if(nav!=null && root==main?.Content){
+            nav.DispatcherQueue.TryEnqueue(()=>{
+                foreach(var entry in new[]{nav.MenuItems,nav.FooterMenuItems})
+                    foreach(NavigationViewItem item in entry)TintNavigation(item,accent);
+            });
         }
+        var ink=accent.R*299+accent.G*587+accent.B*114>145000?Microsoft.UI.Colors.Black:Microsoft.UI.Colors.White;
+        void Brush(string name,Color color){
+            if(root.Resources.TryGetValue(name,out var existing)&&existing is SolidColorBrush brush)brush.Color=color;
+            else root.Resources[name]=new SolidColorBrush(color);
+        }
+        foreach(var key in new[]{"AccentFillColorDefaultBrush","AccentTextFillColorPrimaryBrush","AccentFillColorSelectedTextBackgroundBrush",
+            "SystemControlHighlightAccentBrush","ProgressBarForeground","ComboBoxItemPillFillBrush","NavigationViewSelectionIndicatorForeground",
+            "HyperlinkButtonForeground","ListViewItemSelectionIndicatorBrush",
+            "ListViewItemSelectionIndicatorPointerOverBrush","ListViewItemSelectionIndicatorPressedBrush"})Brush(key,accent);
+        foreach(var state in new[]{"","PointerOver","Pressed"}){
+            var color=accent;
+            color.A=state==""?(byte)255:state=="Pressed"?(byte)200:(byte)225;
+            foreach(var key in new[]{"ToggleSwitchFillOn","ToggleSwitchStrokeOn","AccentButtonBackground",
+                "CheckBoxCheckBackgroundFillChecked","CheckBoxCheckBackgroundStrokeChecked"})Brush(key+state,color);
+            Brush("ToggleSwitchKnobFillOn"+state,ink);
+            Brush("AccentButtonForeground"+state,ink);
+            Brush("CheckBoxCheckGlyphForegroundChecked"+state,ink);
+        }
+    }
+    static void TintNavigation(DependencyObject node,Color accent){
+        if(node is Microsoft.UI.Xaml.Shapes.Rectangle {Name:"SelectionIndicator"} indicator)
+            indicator.Fill=new SolidColorBrush(accent);
+
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)
+            TintNavigation(VisualTreeHelper.GetChild(node,i),accent);
     }
     sealed class Surface
     {
@@ -99,7 +131,7 @@ public sealed partial class App
             refreshSettings=false;
             return;
         }
-        string[] names=[L("文件转换","Convert files"),L("任务中心","Tasks"),L("转换预设","Presets"),L("设置","Settings"),L("关于与帮助","About and help")];
+        string[] names=[L("文件转换","Convert files"),L("历史任务","History"),L("转换预设","Presets"),L("设置","Settings"),L("关于","About")];
         foreach(var entry in new[]{nav.MenuItems,nav.FooterMenuItems})
             foreach(NavigationViewItem item in entry)item.Content=names[(int)item.Tag];
         if(nav.SelectedItem is NavigationViewItem{Tag:3})Render(3);

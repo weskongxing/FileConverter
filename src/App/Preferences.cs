@@ -15,7 +15,11 @@ public sealed partial class App
 {
     static ComboBox Choose(string title,IEnumerable<string> options,string current)
         =>new(){Header=title,ItemsSource=options.ToArray(),SelectedItem=current,HorizontalAlignment=HorizontalAlignment.Stretch};
-    static TextBox Field(string title,string value)=>new(){Header=title,Text=value??""};
+    static TextBox Field(string title,string value){
+        var box=new TextBox{Header=title,VerticalContentAlignment=VerticalAlignment.Center,Text=value??""};
+        box.Resources["TextControlBorderBrushFocused"]=Current.Resources["TextControlBorderBrushFocused"];
+        return box;
+    }
     static ToggleSwitch Toggle(string title,bool value)=>new(){Header=title,MinWidth=0,HorizontalAlignment=HorizontalAlignment.Right,OnContent=L("开","On"),OffContent=L("关","Off"),IsOn=value};
     void Try(Action action)
     {
@@ -34,8 +38,11 @@ public sealed partial class App
         var hw=Choose(L("硬件加速","Hardware acceleration"),Enum.GetNames<Helpers.HardwareAccelerationMode>(),cfg.HardwareAccelerationMode.ToString());
         void Option(string glyph,string title,string hint,FrameworkElement control){
             if(control is ToggleSwitch t)t.Header=null;
-            if(control is NumberBox n){n.Header=null;n.Width=132;}
-            if(control is ComboBox c){c.Header=null;c.Width=132;}
+            if(control is NumberBox n){n.Header=null;n.Width=132;n.VerticalAlignment=VerticalAlignment.Center;n.VerticalContentAlignment=VerticalAlignment.Center;
+                n.Loaded+=(_,_)=>{
+                    if(n.FindName("InputBox") is TextBox input)input.VerticalContentAlignment=VerticalAlignment.Center;
+                };}
+            if(control is ComboBox c){c.Header=null;c.Width=132;c.VerticalAlignment=VerticalAlignment.Center;}
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(control,title);
             body.Children.Add(Card(Row(WithIcon(glyph,Caption(title,hint)),control)));
         }
@@ -45,7 +52,7 @@ public sealed partial class App
         Option("\uE950",L("并发任务上限","Concurrent conversions"),L("设为 0 时自动分配，调整后正在运行的任务会继续完成","0 for automatic. Running tasks will finish."),count);
         Option("\uE7F4",L("硬件加速","Hardware acceleration"),L("H.264 编码使用的图形处理器","Graphics processor for H.264 encoding"),hw);
         Option("\uE8C8",L("复制转换结果","Copy results"),L("完成后将文件复制到剪贴板","Copy output files to the clipboard"),copy);
-        body.Children.Add(Text(L("窗口与系统","Window and system"),18));
+        body.Children.Add(Text(L("启动和行为","Startup and behavior"),18));
         Option("\uE81C",L("成功后自动关闭","Close on success"),L("仅在全部转换成功时关闭进度窗口","Close progress when all files succeed"),auto);
         Option("\uE823",L("延迟关闭","Close delay"),L("转换完成后等待的秒数","Seconds to wait after conversion"),delay);
         Option("\uE73F",L("后台运行","Background mode"),L("关闭进度窗口时直接转入后台","Continue in background"),bg);
@@ -144,17 +151,17 @@ public sealed partial class App
     {
         if(page.XamlRoot==null||aboutOpen)return;
         aboutOpen=true;
-        var body=Column(12);
-        body.Children.Add(Text("File Converter  "+typeof(App).Assembly.GetName().Version.ToString(3),24));
-        body.Children.Add(Text(L("选择或拖入文件后，按分组选择预设。右键转换会直接加入统一进度窗口。","Drop files or browse, then pick a preset for each group. Explorer conversions share one progress window.")));
-        body.Children.Add(Text(L("基于 Tichau / FileConverter · GPL v3","Based on Tichau / FileConverter · GPL v3")));
-        void Link(string title,string url)=>body.Children.Add(Button(title,()=>Try(()=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true}))));
-        Link(L("使用帮助","Help"),"https://github.com/Tichau/FileConverter/wiki");
-        Link(L("查看版本更新","Check for updates"),"https://github.com/weskongxing/FileConverter/releases");
-        Link(L("打开配置目录","Open settings folder"),Home);
-        string messages;lock(log)messages=string.Join(Environment.NewLine,log.TakeLast(100));
-        body.Children.Add(new TextBox{Header=L("转换诊断","Conversion log"),Text=messages,IsReadOnly=true,AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,MaxHeight=180});
-        try{await new ContentDialog{XamlRoot=page.XamlRoot,Title=L("关于与帮助","About and help"),Content=Scroll(body),CloseButtonText=L("关闭","Close")}.ShowAsync();}
+        var body=Column(14);
+        body.HorizontalAlignment=HorizontalAlignment.Center;
+        body.Children.Add(new Image{Width=82,Height=82,Source=new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(AppContext.BaseDirectory,"Logo.png")))});
+        var name=Text("File Converter",24);
+        name.HorizontalAlignment=HorizontalAlignment.Center;
+        var version=Text(typeof(App).Assembly.GetName().Version.ToString(3)+"   ·   Windows x64");
+        version.HorizontalAlignment=HorizontalAlignment.Center;
+        const string url="https://github.com/weskongxing/FileConverter";
+        body.Children.Add(name);body.Children.Add(version);
+        body.Children.Add(new HyperlinkButton{Content=url,NavigateUri=new Uri(url),HorizontalAlignment=HorizontalAlignment.Center});
+        try{await new ContentDialog{XamlRoot=page.XamlRoot,RequestedTheme=page.ActualTheme,Title=L("关于","About"),Content=body,CloseButtonText=L("关闭","Close")}.ShowAsync();}
         finally{aboutOpen=false;}
     }
 }
