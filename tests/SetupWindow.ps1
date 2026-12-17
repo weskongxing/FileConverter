@@ -1,4 +1,4 @@
-﻿param([int]$CancelAt=0,[Parameter(Mandatory)][string]$Exe,[switch]$Remove,[string]$Destination,[switch]$Machine)
+﻿param([int]$CancelAt=0,[Parameter(Mandatory)][string]$Exe,[switch]$Repair,[switch]$Remove,[string]$Destination,[switch]$Machine)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName UIAutomationClient
@@ -55,7 +55,7 @@ try{
             if($value -gt $lastProgress){ if($value -gt 10 -and $value -lt 100){$intermediate=$true};$lastProgress=$value }
         }
     }
-    if(!$started -and !$Remove){
+    if(!$started -and !$Remove -and !$Repair){
         $custom=$all|Where-Object {$_.Current.Name -in '自定义安装','Custom installation'}|Select-Object -First 1
         if(!$custom){continue}
         $scope=$all|Where-Object {$_.Current.Name -like '为所有用户安装*' -or $_.Current.Name -like 'Install for all users*'}|Select-Object -First 1
@@ -77,7 +77,8 @@ try{
             if($Machine -and $choice -eq $scope){break}
         }
     }
-    $button=$all | Where-Object {$_.Current.IsEnabled -and $_.Current.Name -in '安装','卸载','Install','Uninstall','完成','Finish'} |Select-Object -First 1
+    $actions=if($Repair){@('修复安装','Repair','完成','Finish')}else{@('安装','卸载','Install','Uninstall','完成','Finish')}
+    $button=$all | Where-Object {$_.Current.IsEnabled -and $_.Current.Name -in $actions} |Select-Object -First 1
     if(!$button){continue}
     $finish=$button.Current.Name -in '完成','Finish'
     if(!$started -or $finish){
