@@ -64,7 +64,7 @@ if($Mode -in 'Upload','Resume'){
         if($existing.assets.name -ccontains $name){continue}
         $file=Get-Item -LiteralPath "dist/$name"
         if(!$file.Length -or $file.LinkType){throw 'Invalid asset'}
-        $null=Invoke-WebRequest -Method Post -Uri "https://uploads.github.com/$endpoint/assets?name=$name" -Headers $headers -ContentType 'application/octet-stream' -InFile $file.FullName
+        $null=Invoke-WebRequest -Method Post -Uri "https://uploads.github.com/$endpoint/assets?name=$name" -Headers @{Authorization=$headers.Authorization;Accept='application/json'} -ContentType 'application/octet-stream' -InFile $file.FullName
     }
 }else{
     if($env:ACCEPTED_SHA256 -notmatch '^[a-fA-F0-9]{64}$'){throw 'Provide the tested checksums file hash'}

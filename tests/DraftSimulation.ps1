@@ -31,6 +31,7 @@ function gh {
 }
 function Invoke-WebRequest($Uri,$Headers,$Method,$ContentType,$InFile,$OutFile){
     if($Method -eq 'Post'){
+        if($Headers.Accept -ne 'application/json' -or $ContentType -ne 'application/octet-stream'){throw 'Invalid release upload headers'}
         $id=[string]($uploads.Count+1)
         $uploads[$id]=[IO.File]::ReadAllBytes($InFile)
         $draft.assets+=@{name=($Uri -split '=')[-1];id=$id;digest="sha256:$((Get-FileHash $InFile).Hash)";state='uploaded'}
