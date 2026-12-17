@@ -45,7 +45,7 @@ foreach ($edition in 'Full','Lite') {
 | Installer/bin/Components、Msi、Setup | 分阶段交付目录，分别含 Full 和 Lite。各阶段之间的签名仅由正式工作流执行 |
 | Installer/bin/signed-* | SignPath 返回的文件，VerifyStage.ps1 校验后复制到下一阶段输入 |
 | dist | 生产工作流最终附件。普通检查不生成受信任发行包 |
-| Pack.ps1 默认 Local | 使用临时开发证书。旧版手工构建说明仅供开发测试 |
+| Pack.ps1 默认 Local | 仅构建未签名开发包和 DeveloperIdentity 清单，不创建密钥。自签名测试包仅由独立 Actions 工作流生成 |
 
 ### 发布目录与语言
 

@@ -1,6 +1,15 @@
-param([ValidateSet('Local','Components','Msi','Setup')][string]$Stage='Local',[string]$SigningThumbprint,[switch]$SkipPublish,[ValidatePattern('^app(-[0-9.]+)?$')][string]$PayloadName='app',
+param([ValidateSet('Local','Components','Msi','Setup')][string]$Stage='Local',[string]$MenuCertificate,[switch]$SkipPublish,[ValidatePattern('^app(-[0-9.]+)?$')][string]$PayloadName='app',
       [ValidateSet('Full','Lite')][string]$Edition='Full')
 $ErrorActionPreference='Stop'
+$trustArgs=@()
+if($MenuCertificate){
+ if($Stage -eq 'Local'){throw 'Use staged signing'}
+ $public=(Resolve-Path -LiteralPath $MenuCertificate).Path
+ $cert=[Security.Cryptography.X509Certificates.X509Certificate2]::new($public)
+ if($cert.Subject -cne 'CN=weskongxing.FileConverter' -or $cert.Issuer -cne $cert.Subject -or
+    [Convert]::ToBase64String($cert.RawData) -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes($public))){throw 'Expected a DER public certificate'}
+ $trustArgs=@("/resource:$public,MenuTrust.cer")
+}
 Push-Location $PSScriptRoot
 try {
  function Assert-ToolExit([string]$operation){if($LASTEXITCODE -ne 0){throw "$operation failed ($LASTEXITCODE)"}}
@@ -75,29 +84,10 @@ try {
  $files=@("$root/FileConverter.exe","$root/Uninstall.exe","$dir/FileConverterShell.dll","$dir/Identity.msix")
  $files+="$dir\FileConverter.App.exe"
  if($Stage -eq 'Local'){
- if($SigningThumbprint){
-   if(Test-Path $dir/DeveloperIdentity){throw 'Use a clean publish directory for production signing'}
-   $sign=@('/sha1' ,$SigningThumbprint)
- }else{
    $null=New-Item -ItemType Directory -Force $dir/DeveloperIdentity
    Copy-Item Identity/AppxManifest.xml,Identity/Logo.png $dir/DeveloperIdentity -Force
-   $key=[Security.Cryptography.RSA]::Create(3072)
-   $req=[Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=weskongxing.FileConverter',$key,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
-   $oids=[Security.Cryptography.OidCollection]::new()
-   $null=$oids.Add([Security.Cryptography.Oid]::new("1.3.6.1.5.5.7.3.3"))
-   $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($oids,$true))
-   $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($false,$false,0,$true))
-   $cert=$req.CreateSelfSigned([DateTimeOffset]::Now.AddMinutes(-15),[DateTimeOffset]::Now.AddMonths(3))
-   $tempKey=Join-Path $env:TEMP ([Guid]::NewGuid().ToString()+'.pfx')
-   $pass=[Guid]::NewGuid().ToString()
-   [IO.File]::WriteAllBytes($tempKey,$cert.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pfx,$pass))
-   [IO.File]::WriteAllBytes("$PSScriptRoot/bin/TestOnly-$Edition.cer",$cert.RawData)
-   $sign=@('/f',$tempKey,'/p',$pass)
  }
- & "$sdk/signtool.exe" sign /fd SHA256 @sign @files
- Assert-ToolExit 'Signing'
- }
- & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:bin\Worker-$Edition.exe" /resource:Identity\AppxManifest.xml,ShellManifest.xml Worker.cs ShellIdentity.cs
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:bin\Worker-$Edition.exe" /resource:Identity\AppxManifest.xml,ShellManifest.xml @trustArgs Worker.cs ShellIdentity.cs MenuTrust.cs
  Assert-ToolExit 'Windowless MSI helper'
  if($Stage -eq 'Components'){
     $out=New-Item -ItemType Directory -Force "bin/Components/$Edition"
@@ -115,22 +105,17 @@ try {
     Copy-Item "bin/FileConverter-$Edition-x64.msi" $out.FullName
     return
  }
- & "$sdk/signtool.exe" sign /fd SHA256 @sign bin/FileConverter-$Edition-x64.msi
- Assert-ToolExit 'MSI signing'
  }
  $fileCount=@(Get-ChildItem $root -Recurse -File -Exclude *.pdb).Count
  Set-Content "bin\Count$Edition.cs" "internal static class Payload { internal const int Files=$fileCount; }" -Encoding ASCII
  $setup="bin\FileConverter-$release-$Edition-Setup-x64.exe"
- & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico Setup.cs LogoArt.cs "bin\Count$Edition.cs" bin\SetupVersion.cs
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico @trustArgs Setup.cs MenuTrust.cs LogoArt.cs "bin\Count$Edition.cs" bin\SetupVersion.cs
  Assert-ToolExit 'Setup EXE'
  if($Stage -eq 'Setup'){
     $out=New-Item -ItemType Directory -Force "bin/Setup/$Edition"
     Copy-Item $setup $out.FullName
     return
  }
- & "$sdk/signtool.exe" sign /fd SHA256 @sign $setup
- Assert-ToolExit 'Setup EXE signing'
 }finally{
- if($tempKey -and (Test-Path -LiteralPath $tempKey)){Remove-Item -LiteralPath $tempKey}
  Pop-Location
 }

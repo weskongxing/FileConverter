@@ -37,7 +37,7 @@ class Probe {
     }
 }
 "@ | Set-Content bin/RecoveryProbe.cs -Encoding utf8
-& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /main:Probe /platform:x64 "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico /out:bin\RecoveryProbe.exe Setup.cs LogoArt.cs "bin\Count$Edition.cs" bin\RecoveryProbe.cs
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /main:Probe /platform:x64 "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico /out:bin\RecoveryProbe.exe Setup.cs MenuTrust.cs LogoArt.cs "bin\Count$Edition.cs" bin\RecoveryProbe.cs
 if($LASTEXITCODE){throw 'Compile failed'}
 & ./bin/RecoveryProbe.exe
 if($LASTEXITCODE){throw 'Probe failed'}

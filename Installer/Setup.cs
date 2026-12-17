@@ -221,7 +221,7 @@ internal static class Setup
         var package = stem + ".msi";
         var log = stem + ".log";
         if (window != null) window.Log = log;
-        bool created = false;
+        bool created = false, addedTrust=false, committed=false;
         try
         {
             using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("FileConverter.msi"))
@@ -257,6 +257,10 @@ internal static class Setup
                 options+=" FC_CANCEL="+window.CancelId;
             }
             if(window!=null && window.Repair)options+=" FC_REPAIR=1 REINSTALLMODE=amus";
+            if(!uninstall && !classic && MenuTrust.Missing){
+                if(window==null || !window.TrustConsent)options+=" FC_CLASSIC_ONLY=1";
+                else addedTrust=MenuTrust.Change(true);
+            }
             int result=Retry(InstallerBusy,delegate {
                 if(window!=null){
                     window.Installing();
@@ -274,6 +278,7 @@ internal static class Setup
                 System.Threading.Thread.Sleep(ms);return false;
             },delegate {if(window!=null)window.Waiting();});
             if(result!=0 && result!=3010)return window!=null && window.Cancelled && result==1603?1602:result;
+            committed=true;
             // Keep the previous scope intact until the replacement transaction commits.
             if(switching){
                 string previous=stem+"-previous.log";
@@ -298,6 +303,10 @@ internal static class Setup
         }
         finally
         {
+            if(addedTrust && !committed){
+                try{ MenuTrust.Change(false); }
+                catch(Exception ex){ if(window!=null)window.Failure=ex.Message; }
+            }
             if (created)
             {
                 try { File.Delete(package); }
@@ -327,6 +336,7 @@ internal sealed class Wizard : Form
         secondary.Enabled=false;
         UpdatePage(L("正在取消安装","Canceling setup"),L("正在等待当前步骤结束并回退更改，请稍候。","Waiting for the current operation and rolling back changes."));
     }
+    internal bool TrustConsent;
     readonly bool classic, uninstall;
     readonly bool zh = (CultureInfo.CurrentUICulture.Name=="zh-CN" || CultureInfo.CurrentUICulture.Name=="zh-SG" || CultureInfo.CurrentUICulture.Name=="zh-Hans");
     readonly Button primary = new SetupButton(), secondary = new SetupButton();
@@ -688,6 +698,13 @@ internal sealed class Wizard : Form
                 return;
             }
         }
+        bool classicInstall=classic;
+        if(!uninstall && !classic && MenuTrust.Missing){
+            var choice=MenuTrust.Ask(this,zh);
+            if(choice==DialogResult.Cancel)return;
+            TrustConsent=choice==DialogResult.Yes;
+            classicInstall=!TrustConsent;
+        }
         choices.Visible=false;
         ClientSize=new Size(S(536),S(374));
         primary.Top=secondary.Top=ClientSize.Height-S(59);
@@ -701,7 +718,7 @@ internal sealed class Wizard : Form
         secondary.Focus();
         progress.Visible=true;
         UpdatePage(L("正在准备","Preparing"),L("正在解包，请稍候。","Unpacking files. Please wait."));
-        Result=await Task.Run(()=>Setup.Run(classic,uninstall,this,machine,directory));
+        Result=await Task.Run(()=>Setup.Run(classicInstall,uninstall,this,machine,directory));
         secondary.Enabled=false;
         if(Result==0 || Result==3010){progress.Value=100;}
         finished=true;busy=false;progress.Visible=false;

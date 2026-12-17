@@ -70,6 +70,7 @@ try {
             using (var child = Process.Start(start))
             {
                 child.WaitForExit();
+                if(child.ExitCode==0 && args[0]=="RemoveIdentity")MenuTrust.Change(false);
                 return child.ExitCode;
             }
         }

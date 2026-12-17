@@ -1,0 +1,37 @@
+name: Self-signed menu test
+on:
+  push:
+    branches: [validation/menu-trust-1217]
+  workflow_dispatch:
+    inputs:
+      retain_installers:
+        type: boolean
+        description: Keep both test EXEs as Actions artifacts for one day
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'weskongxing/FileConverter' && (github.ref == 'refs/heads/integration' || github.ref == 'refs/heads/validation/menu-trust-1217')
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: ./Installer/RestoreMiddleware.ps1
+      - run: ./Installer/BuildMenuTest.ps1
+        shell: pwsh
+        env:
+          FC_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' || inputs.retain_installers
+        with:
+          name: local-menu-test
+          path: menu-test/*.exe
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
