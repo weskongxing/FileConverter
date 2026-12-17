@@ -218,12 +218,14 @@ internal static class Setup
     internal static int Run(bool classic, bool uninstall, Wizard window, bool machine, string directory)
     {
         var stem = Path.Combine(Path.GetTempPath(), "FileConverter-" + Guid.NewGuid().ToString("N"));
-        var package = stem + ".msi";
+        // Windows Installer resolves repair sources by the original MSI filename.
+        var package = Path.Combine(stem, "FileConverter.msi");
         var log = stem + ".log";
         if (window != null) window.Log = log;
         bool created = false, addedTrust=false, committed=false;
         try
         {
+            Directory.CreateDirectory(stem);
             using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream("FileConverter.msi"))
             using (var output = new FileStream(package, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
@@ -311,7 +313,7 @@ internal static class Setup
             }
             if (created)
             {
-                try { File.Delete(package); }
+                try { File.Delete(package); Directory.Delete(stem, false); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
