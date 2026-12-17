@@ -1,5 +1,9 @@
 # Change Log
 
+## 1.2.9 · 2026-12-17
+
+- Disable Windows Installer Restart Manager integration for installs, upgrades, repairs, removals and scope changes. Suppress automatic reboots and keep the restart prompt when files are in use.
+
 ## 1.2.8 · 2026-12-17
 
 - Check Windows Installer availability, wait with cancellation and retry error 1618 for up to five minutes. Explain common failures in Chinese and English.

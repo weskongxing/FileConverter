@@ -91,7 +91,7 @@ internal static class Setup
             if(status==1605)continue;
             if(status!=0)return status;
             if(new Version(version.ToString())>Assembly.GetExecutingAssembly().GetName().Version)return 1638;
-            return Execute("/x "+code+" UPGRADINGPRODUCTCODE=1 /qn /norestart /L*v! \""+log+"\"",!machine);
+            return Execute("/x "+code+" UPGRADINGPRODUCTCODE=1 MSIRESTARTMANAGERCONTROL=Disable /qn /norestart /L*v! \""+log+"\"",!machine);
         }
     }
 
@@ -237,6 +237,8 @@ internal static class Setup
             var options = (uninstall ? "/x " : "/i ") + "\"" + package + "\" /norestart /L*v! \"" + log + "\"";
             options += " /qn";
             options += " ALLUSERS=2 MSIINSTALLPERUSER=" + (machine ? "\"\"" : "1");
+            // Keep this after ALLUSERS: InstallLocal extracts the property list from there.
+            options += " MSIRESTARTMANAGERCONTROL=Disable";
             if (!uninstall)
                 options += " INSTALLFOLDER=\"" + Normalize(directory) + "\"";
 

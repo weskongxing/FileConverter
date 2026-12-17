@@ -1,5 +1,10 @@
 # File Converter 开发版验收记录
 
+## 1.2.9 · 2026-12-17
+
+- 1.2.8 升级日志显示 Restart Manager 关闭应用并报告无法关闭 Windows 资源管理器。清理安装前残留的 Explorer 后，桌面和任务栏窗口恢复响应，UI Automation 确认开始和搜索可用。
+- InstallerDesktop.ps1 只读检查 Lite、Full 最终 EXE 内嵌的 MSI，验证 ProductVersion=1.2.9、MSIRESTARTMANAGERCONTROL=Disable、REBOOT=ReallySuppress。未在刚恢复的桌面上重跑覆盖安装，尚需隔离环境验证占用文件时的升级。
+
 ## 1.2.8 · 2026-12-17
 
 - SetupRecovery.ps1 使用注入的忙碌状态和返回码验证 1618 后自动恢复、等待取消、1603 不重试、两种语言的等待提示及 8 个错误码。测试窗口使用本机已装的 1.2.7 版本号验证 Lite 同版本识别及 Full 区分。
