@@ -3,7 +3,11 @@ using FileConverter.Services;
 using ImageMagick;
 using System.Security.Cryptography;
 string dir=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"FC-"+Guid.NewGuid())).FullName;
-Console.WriteLine(dir);
+Environment.SetEnvironmentVariable("FC_TEST_HOME",dir);
+Check(SettingsService.Home==dir,"test settings isolated");
+Check(SettingsService.ChannelSuffix(null)=="" &&
+    SettingsService.ChannelSuffix(dir)==SettingsService.ChannelSuffix(dir.ToUpperInvariant()+@"\.") &&
+    SettingsService.ChannelSuffix(dir)!=SettingsService.ChannelSuffix(dir+"2"),"test pipe isolation");
 void Check(bool ok,string message){if(!ok) throw new Exception(message); Console.WriteLine("OK "+message);}
 var service=new SettingsService();
 var settings=service.Read(SettingsService.Defaults);
@@ -11,6 +15,27 @@ var cfg=Path.Combine(dir,"settings.xml");
 SettingsService.Save(settings,cfg);
 var restored=service.Read(cfg);
 Check(settings.ConversionPresets.Count>10 && settings.ConversionPresets.Select(x=>x.FullName).SequenceEqual(restored.ConversionPresets.Select(x=>x.FullName)),"XML "+settings.ConversionPresets.Count);
+settings.CompactMenu=false;
+SettingsService.Apply(settings);
+var index=Path.Combine(dir,"menu.tsv");
+var marker=Path.Combine(dir,"hide-icons");
+var icons=File.Exists(marker);
+var originalMenu=File.ReadAllBytes(index);
+settings.CompactMenu=true;
+settings.DisplayPresetIcons=!settings.DisplayPresetIcons;
+using(var locked=File.Open(SettingsService.UserFile,FileMode.Open,FileAccess.Read,FileShare.Read)){
+    foreach(Action<Settings> save in new Action<Settings>[]{SettingsService.Apply,SettingsService.ApplyCompact}){
+        try{save(settings);throw new Exception("Expected locked XML to fail");}
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException){}
+        Check(File.ReadAllBytes(index).SequenceEqual(originalMenu) && File.Exists(marker)==icons &&
+            !service.Read(SettingsService.UserFile).CompactMenu,"locked XML rollback "+save.Method.Name);
+    }
+}
+SettingsService.ApplyCompact(settings);
+Check(service.Read(SettingsService.UserFile).CompactMenu && File.ReadAllText(index).StartsWith("\tcompact-"),"compact commit");
+File.WriteAllText(index,"stale");
+SettingsService.Apply(service.Read(SettingsService.UserFile));
+Check(File.ReadAllText(index).StartsWith("\tcompact-") && !Directory.EnumerateFiles(dir,"*.tmp*").Any(),"repair stale menu");
 var groups=SettingsService.GroupFiles(settings,["a.jpg","b.png","c.flac","d.wav","e.mkv","f.docx"]);
 Check(groups.Count==4 && groups.All(g=>g.Choices.Count>0),"six files into four groups");
 if(args.FirstOrDefault()=="--office")

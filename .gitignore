@@ -201,6 +201,7 @@ Certificate/*
 /src/Shell/*.exp
 /src/Shell/*.lib
 /artifacts/
+/dist/
 
 # Restored by Installer/RestoreMiddleware.ps1
 /Middleware/Ripper.dll

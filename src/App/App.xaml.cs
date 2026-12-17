@@ -29,7 +29,7 @@ public sealed partial class App : Application
     TaskCenter center;
     Mutex singleton;
     readonly string channel="Weskongxing.FileConverter."+System.Diagnostics.Process.GetCurrentProcess().SessionId+
-        (Environment.GetEnvironmentVariable("FC_TEST_HOME")==null?"":".test");
+        ChannelSuffix(Environment.GetEnvironmentVariable("FC_TEST_HOME"));
     readonly List<string> inputs=new();
     readonly List<Batch> batches=new();
     readonly HashSet<Guid> seen=new();
@@ -106,7 +106,7 @@ public sealed partial class App : Application
                 {
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
                         Path.Combine(Environment.SystemDirectory,"WindowsPowerShell","v1.0","powershell.exe"),
-                        "-NoProfile -NonInteractive -Command \"Get-AppxPackage -Name weskongxing.FileConverter | Where-Object { $_.Publisher -eq 'CN=weskongxing.FileConverter' } | Remove-AppxPackage\"")
+                        ShellIdentity.RemoveCommand())
                         {UseShellExecute=false,CreateNoWindow=true});
                 }
                 else await Identity.Register();
@@ -134,9 +134,15 @@ public sealed partial class App : Application
             }
             catch(Exception e){error=e.Message;ShowError();return;}
         }
-        Directory.CreateDirectory(Home);
-        try{cfg=service.Read(File.Exists(UserFile)?UserFile:Defaults);Apply(cfg);}
-        catch(Exception e){error=e.Message;cfg=service.Read(Defaults);}
+        try{
+            cfg=service.Read(File.Exists(UserFile)?UserFile:Defaults);
+            FileConverter.Helpers.Acceleration=cfg.HardwareAccelerationMode;
+            Apply(cfg);
+        }catch(Exception e){
+            LogFailure("Settings",e);
+            error=e.Message;
+            cfg??=service.Read(Defaults);
+        }
         LoadHistory();
         SetLanguage();
         center=new(cfg.MaximumNumberOfSimultaneousConversions);

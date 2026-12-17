@@ -10,6 +10,12 @@ namespace FileConverter.Services;
 public partial class SettingsService
 {
     public static readonly string Home = Environment.GetEnvironmentVariable("FC_TEST_HOME") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"weskongxing","FileConverter");
+    public static string ChannelSuffix(string testHome)
+    {
+        if(testHome==null)return "";
+        var key=Path.TrimEndingDirectorySeparator(Path.GetFullPath(testHome)).ToUpperInvariant();
+        return ".test."+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+    }
     public static string UserFile => Path.Combine(Home,"Settings.user.xml");
     public static readonly string Defaults = Path.Combine(AppContext.BaseDirectory,"Settings.default.xml");
     public Settings Read(string path)
@@ -35,39 +41,66 @@ public partial class SettingsService
         finally { File.Delete(tmp); }
     }
 
-    public static void Apply(Settings settings)
+    // XML is authoritative. Stage every file first and commit XML last.
+    static void Commit(Action<string> writeXml,Action<string> writeIndex,bool? hideIcons)
     {
         Directory.CreateDirectory(Home);
-        Save(settings,UserFile);
+        var suffix="."+Guid.NewGuid().ToString("N")+".tmp";
+        var index=Path.Combine(Home,"menu.tsv");
         var marker=Path.Combine(Home,"hide-icons");
-        if(settings.DisplayPresetIcons) File.Delete(marker);
-        else File.WriteAllText(marker,"");
+        var backup=index+suffix+".bak";
+        var oldMarker=File.Exists(marker);
+        bool hadIndex=File.Exists(index);
+        try{
+            writeXml(UserFile+suffix);
+            writeIndex(index+suffix);
+            if(hadIndex)File.Replace(index+suffix,index,backup);
+            else File.Move(index+suffix,index);
+            try{
+                if(hideIcons!=null && oldMarker!=hideIcons)SetMarker(hideIcons.Value);
+                File.Move(UserFile+suffix,UserFile,true);
+            }catch{
+                try{
+                    if(hadIndex)File.Move(backup,index,true);
+                    else File.Delete(index);
+                }finally{
+                    if(hideIcons!=null && oldMarker!=File.Exists(marker))SetMarker(oldMarker);
+                }
+                throw;
+            }
+            Cleanup(backup);
+        }finally{Cleanup(index+suffix);Cleanup(UserFile+suffix);}
+
+        void SetMarker(bool hidden){
+            if(hidden)File.WriteAllText(marker,"");
+            else File.Delete(marker);
+        }
+        static void Cleanup(string path){
+            try{File.Delete(path);}
+            catch(IOException){}
+            catch(UnauthorizedAccessException){}
+        }
+    }
+
+    public static void Apply(Settings settings)
+    {
+        var rows=settings.ConversionPresets.Select(p=>p.FullName+"\t"+string.Join(",",p.InputTypes));
+        if(settings.CompactMenu)rows=rows.Prepend(CompactHeader(settings).TrimEnd());
+        Commit(path=>Save(settings,path),path=>File.WriteAllLines(path,rows,Encoding.Unicode),!settings.DisplayPresetIcons);
         Helpers.Acceleration=settings.HardwareAccelerationMode;
-        PublishMenu(settings);
     }
 
     public static void ApplyCompact(Settings settings)
     {
-        // Only the compact flag changes. Do not enumerate or serialize live preset models
-        // from a ToggleSwitch event while the window is losing focus.
-        if(!File.Exists(UserFile) || !File.Exists(Path.Combine(Home,"menu.tsv"))){Apply(settings);return;}
+        // Avoid enumerating live preset models during a ToggleSwitch event.
+        var index=Path.Combine(Home,"menu.tsv");
+        if(!File.Exists(UserFile) || !File.Exists(index)){Apply(settings);return;}
         var xml=XElement.Load(UserFile,LoadOptions.PreserveWhitespace);
         xml.SetElementValue(nameof(Settings.CompactMenu),settings.CompactMenu);
-        var index=Path.Combine(Home,"menu.tsv");
         var old=File.ReadAllText(index,Encoding.Unicode);
         var rows=old.StartsWith("\tcompact-",StringComparison.Ordinal)?old[(old.IndexOf('\n')+1)..]:old;
-        var suffix="."+Guid.NewGuid().ToString("N")+".tmp";
-        try{
-            xml.Save(UserFile+suffix,SaveOptions.DisableFormatting);
-            File.WriteAllText(index+suffix,CompactHeader(settings)+rows,Encoding.Unicode);
-            File.Move(index+suffix,index,true);
-            try{File.Move(UserFile+suffix,UserFile,true);}
-            catch{
-                File.WriteAllText(index+suffix,old,Encoding.Unicode);
-                File.Move(index+suffix,index,true);
-                throw;
-            }
-        }finally{File.Delete(index+suffix);File.Delete(UserFile+suffix);}
+        Commit(path=>xml.Save(path,SaveOptions.DisableFormatting),
+            path=>File.WriteAllText(path,CompactHeader(settings)+rows,Encoding.Unicode),null);
     }
 
     static string CompactHeader(Settings settings){
@@ -75,18 +108,6 @@ public partial class SettingsService
         bool english=settings.InterfaceLanguage=="en" || (settings.InterfaceLanguage!="zh-Hans" &&
             System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh");
         return (english?"\tcompact-en":"\tcompact-zh")+Environment.NewLine;
-    }
-
-    static void PublishMenu(Settings settings)
-    {
-        string index=Path.Combine(Home,"menu.tsv");
-        var rows=settings.ConversionPresets.Select(p=>p.FullName+"\t"+string.Join(",",p.InputTypes));
-        if(settings.CompactMenu)rows=rows.Prepend(CompactHeader(settings).TrimEnd());
-        var temporary=index+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try{
-            File.WriteAllLines(temporary,rows,Encoding.Unicode);
-            File.Move(temporary,index,true);
-        }finally{File.Delete(temporary);}
     }
 
     public static string Extension(string file)=>Path.GetExtension(file).TrimStart('.').ToLowerInvariant();

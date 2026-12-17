@@ -5,10 +5,14 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      publish:
+      sign_draft:
         type: boolean
         default: false
-        description: Request production signing and publish the approved commit
+        description: Request signing and upload to draft only
+      accepted_sha256:
+        type: string
+        required: false
+        description: Publish existing tested draft by SHA-256 of SHA256SUMS.txt (leave signing disabled)
 permissions:
   contents: read
 jobs:
@@ -23,19 +27,23 @@ jobs:
           dotnet-version: 10.0.x
       - run: ./Installer/RestoreMiddleware.ps1
       - run: dotnet run --project tests/Checks.csproj -c Release
+      - run: ./tests/ReleaseChecks.ps1
+      - run: pwsh -NoProfile -File tests/DraftSimulation.ps1
       - name: Build and test both installers without signing
         shell: pwsh
         run: |
+          . ./Installer/StageFiles.ps1
           foreach($stage in 'Components','Msi','Setup'){
             foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Edition $e -Stage $stage }
+            Assert-StageFiles $stage "Installer/bin/$stage"
           }
           foreach($exe in Get-ChildItem Installer/bin/Setup/*/*.exe){
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/InstallerDesktop.ps1 -Exe $exe.FullName
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/InstallerDesktop.ps1 -Exe $exe.FullName -StageRoot Installer/bin
             if($LASTEXITCODE){throw 'Installer check failed'}
           }
   release:
     needs: checks
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/integration' && github.repository == 'weskongxing/FileConverter'
+    if: github.event_name == 'workflow_dispatch' && inputs.sign_draft && inputs.accepted_sha256 == '' && github.ref == 'refs/heads/integration' && github.repository == 'weskongxing/FileConverter'
     environment: production
     concurrency: production-release
     runs-on: windows-2025
@@ -46,6 +54,7 @@ jobs:
       attestations: write
       artifact-metadata: write
     env:
+      RELEASE_DRAFT_ID: ${{ vars.RELEASE_DRAFT_ID }}
       SIGNPATH_SUBJECT: ${{ vars.SIGNPATH_SUBJECT }}
     steps:
       - uses: actions/checkout@v5
@@ -55,21 +64,15 @@ jobs:
         env:
           APPROVED: ${{ vars.SIGNPATH_APPROVED_SHA }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if($env:APPROVED -cne $env:GITHUB_SHA){throw 'Commit not approved'}
-          $publisher=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Publisher
-          if(!$env:SIGNPATH_SUBJECT -or $publisher -cne $env:SIGNPATH_SUBJECT -or $publisher -eq 'CN=weskongxing.FileConverter'){throw 'Review publisher first'}
-          $v=([xml](Get-Content version.xml -Raw)).Version.Latest.Display
-          if($v -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid version'}
-          $draft=gh release view "v$v" --json isDraft,targetCommitish | ConvertFrom-Json
-          if(!$draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA){throw 'Draft must target this exact commit'}
-          "VERSION=$v" >> $env:GITHUB_ENV
+        run: ./Installer/ReleaseDraft.ps1 -Mode Check
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
       - run: ./Installer/RestoreMiddleware.ps1
       - run: |
+          . ./Installer/StageFiles.ps1
           foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Stage Components -Edition $e }
+          Assert-StageFiles Components Installer/bin/Components
       - uses: actions/upload-artifact@v7
         id: uploadComponents
         with:
@@ -90,7 +93,9 @@ jobs:
           output-artifact-directory: Installer/bin/signed-Components
       - run: ./Installer/VerifyStage.ps1 -Stage Components
       - run: |
+          . ./Installer/StageFiles.ps1
           foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Stage Msi -Edition $e }
+          Assert-StageFiles Msi Installer/bin/Msi
       - uses: actions/upload-artifact@v7
         id: uploadMsi
         with:
@@ -111,7 +116,9 @@ jobs:
           output-artifact-directory: Installer/bin/signed-Msi
       - run: ./Installer/VerifyStage.ps1 -Stage Msi
       - run: |
+          . ./Installer/StageFiles.ps1
           foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Stage Setup -Edition $e }
+          Assert-StageFiles Setup Installer/bin/Setup
       - uses: actions/upload-artifact@v7
         id: uploadSetup
         with:
@@ -135,22 +142,37 @@ jobs:
         run: |
           foreach($e in 'Lite','Full'){
             $file="dist/FileConverter-$env:VERSION-$e-Setup-x64.exe"
-            powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/InstallerDesktop.ps1 -Exe $file
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/InstallerDesktop.ps1 -Exe $file -StageRoot Installer/bin -Signed
             if($LASTEXITCODE){throw 'Installer check failed'}
             (Get-FileHash $file).Hash+'  '+(Split-Path $file -Leaf) >> dist/SHA256SUMS.txt
           }
       - uses: actions/attest@v4
         with:
           subject-path: dist/*.exe
-      - name: Publish verified assets
+      - name: Upload to draft and pause for acceptance testing
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          $assets=(Get-ChildItem dist -File).FullName
-          if($assets.Count -ne 3){throw 'Unexpected assets'}
-          $tag="v$env:VERSION"
-          $draft=gh release view $tag --json isDraft,targetCommitish,assets | ConvertFrom-Json
-          if(!$draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA -or $draft.assets.Count){throw 'Review draft before publishing'}
-          gh release upload $tag @assets
-          if($LASTEXITCODE){throw 'Upload failed'}
-          gh release edit $tag --draft=false --prerelease=false --latest
+          APPROVED: ${{ vars.SIGNPATH_APPROVED_SHA }}
+        run: ./Installer/ReleaseDraft.ps1 -Mode Upload
+  publish:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && !inputs.sign_draft && inputs.accepted_sha256 != '' && github.ref == 'refs/heads/integration' && github.repository == 'weskongxing/FileConverter'
+    environment: production
+    concurrency: production-release
+    runs-on: windows-2025
+    permissions:
+      contents: write
+      attestations: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify tested draft and publish without rebuilding assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_DRAFT_ID: ${{ vars.RELEASE_DRAFT_ID }}
+          SIGNPATH_SUBJECT: ${{ vars.SIGNPATH_SUBJECT }}
+          APPROVED: ${{ vars.SIGNPATH_APPROVED_SHA }}
+          ACCEPTED_SHA256: ${{ inputs.accepted_sha256 }}
+        run: ./Installer/ReleaseDraft.ps1 -Mode Publish

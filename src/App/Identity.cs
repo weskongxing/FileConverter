@@ -9,7 +9,7 @@ internal static class Identity
     public static bool? Registered()
     {
         try{
-            var packages=new PackageManager().FindPackagesForUser("", "weskongxing.FileConverter", "CN=weskongxing.FileConverter");
+            var packages=new PackageManager().FindPackagesForUser("", "weskongxing.FileConverter", ShellIdentity.Publisher);
             foreach(var package in packages)
                 if(package.Status.VerifyIsOK() && Path.TrimEndingDirectorySeparator(package.EffectiveExternalLocation.Path)
                     .Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),StringComparison.OrdinalIgnoreCase))

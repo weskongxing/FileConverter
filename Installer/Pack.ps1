@@ -83,7 +83,7 @@ try {
  & "$sdk/signtool.exe" sign /fd SHA256 @sign @files
  Assert-ToolExit 'Signing'
  }
- & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:bin\Worker-$Edition.exe" Worker.cs
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:bin\Worker-$Edition.exe" /resource:Identity\AppxManifest.xml,ShellManifest.xml Worker.cs ShellIdentity.cs
  Assert-ToolExit 'Windowless MSI helper'
  if($Stage -eq 'Components'){
     $out=New-Item -ItemType Directory -Force "bin/Components/$Edition"
@@ -91,6 +91,7 @@ try {
     return
  }
  }
+ if($Stage -eq 'Msi' -and (Test-Path "$dir/DeveloperIdentity")){throw 'Development payload cannot be staged'}
  if($Stage -ne 'Setup'){
  $appPri=if($Edition -eq "Lite"){"FileConverter.App.pri"}else{"FileConverter.pri"}
  & ./bin/tools/wix.exe build Product.wxs -d "PayloadName=$payload" -d "Edition=$Edition" -d "AppPri=$appPri" -arch x64 -intermediateFolder bin/obj$Edition -o bin/FileConverter-$Edition-x64.msi

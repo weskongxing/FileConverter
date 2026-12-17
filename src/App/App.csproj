@@ -6,6 +6,8 @@
 <UseWinUI>true</UseWinUI><WinUISDKReferences>false</WinUISDKReferences><WindowsPackageType>None</WindowsPackageType><EnableMsixTooling>false</EnableMsixTooling>
 <ApplicationManifest>app.manifest</ApplicationManifest><ApplicationIcon>App.ico</ApplicationIcon></PropertyGroup>
 <ItemGroup>
+<Compile Include="../../Installer/ShellIdentity.cs" Link="ShellIdentity.cs"/>
+<EmbeddedResource Include="../../Installer/Identity/AppxManifest.xml" LogicalName="ShellManifest.xml"/>
 <None Update="App.ico" CopyToOutputDirectory="PreserveNewest"/>
 <None Update="Logo.svg" CopyToOutputDirectory="PreserveNewest"/><ProjectReference Include="../Core/Core.csproj"/>
 <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2"/>

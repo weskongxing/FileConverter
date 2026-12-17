@@ -24,7 +24,7 @@ internal static class Worker
                 break;
             case "RemoveIdentity":
                 exe = @"WindowsPowerShell\v1.0\powershell.exe";
-                options = @"-NoProfile -NonInteractive -WindowStyle Hidden -Command ""$ErrorActionPreference='Stop'; Get-AppxPackage -Name weskongxing.FileConverter | Where-Object { $_.Publisher -eq 'CN=weskongxing.FileConverter' } | Remove-AppxPackage""";
+                options = ShellIdentity.RemoveCommand();
                 break;
             case "CompactBinaries":
                 exe = @"compact.exe";

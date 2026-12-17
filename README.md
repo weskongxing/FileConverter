@@ -1,5 +1,7 @@
 # File Converter
 
+[新会话交接](HANDOFF.zh-CN.md) · [开发与测试手册](DEVELOPMENT.zh-CN.md)
+
 基于 [Tichau/FileConverter](https://github.com/Tichau/FileConverter) 的独立版本，基线为 `5dce6c0`。面向 Windows 10 1809 及以上、Windows 11 x64。当前验证范围和已知差异见 [测试记录](VALIDATION.zh-CN.md)。
 
 本项目从 0.1.0 开始独立编号。早期 2.2.x 测试安装包的版本号较高，安装程序会阻止直接降级。可使用独立解压目录运行，先退出先前启动的同身份实例。保留 2.2.x 的用户配置和原有预设。
@@ -81,7 +83,7 @@ powershell.exe -NoProfile -File tests/Window.ps1 -Exe (Resolve-Path Installer/bi
 
 使用默认路径构建两版后，运行 `powershell.exe -NoProfile -File tests/Runtime.ps1 -Base "$pwd\Installer\bin\app"` 检查运行时来源及缺失提示。两版各自保留完整的 WinRT 和 WinUI 投影，不跨版本复制裁剪后的组件。
 
-在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1 -Edition Lite -SwitchEdition -TestMenu` 会通过 EXE 实际安装并卸载应用。正式打包需使用干净的发布目录，向 Pack.ps1 传入与清单发布者匹配的 `-SigningThumbprint`。
+在干净测试账户运行 `powershell.exe -NoProfile -File tests/Install.ps1 -Edition Lite -SwitchEdition -TestMenu` 会通过 EXE 实际安装并卸载应用。正式发行仅使用 [分阶段签名与验收流程](SIGNING.md)。本地打包仅用于开发验证。
 
 ## 源码
 
