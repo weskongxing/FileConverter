@@ -92,7 +92,7 @@ try {
         if("+(rotate?"$true":"$false")+@"){
             if($packages.Count -ne 1){exit 11}
             $users=@($packages[0].PackageUserInformation)
-            if($users.Count -ne 1 -or $users[0].UserSecurityId.ToString() -ne '"+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value+@"'){exit 11}
+            if($users.Count -ne 1 -or $users[0].UserSecurityId.Sid.ToString() -ne '"+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value+@"'){exit 11}
         }elseif($packages.Count){exit 11}
         $s.Remove($old[0])
     }
