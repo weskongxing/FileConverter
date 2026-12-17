@@ -1,10 +1,11 @@
-param([string]$SigningThumbprint,[switch]$SkipPublish,[ValidatePattern('^app(-[0-9.]+)?$')][string]$PayloadName='app',
+param([ValidateSet('Local','Components','Msi','Setup')][string]$Stage='Local',[string]$SigningThumbprint,[switch]$SkipPublish,[ValidatePattern('^app(-[0-9.]+)?$')][string]$PayloadName='app',
       [ValidateSet('Full','Lite')][string]$Edition='Full')
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
  function Assert-ToolExit([string]$operation){if($LASTEXITCODE -ne 0){throw "$operation failed ($LASTEXITCODE)"}}
- $sdk='C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64'
+ $sdk=(Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1).DirectoryName
+ if(!$sdk){throw 'Windows SDK missing'}
  if(!(Test-Path bin/tools/wix.exe)){dotnet tool install wix --version 5.0.2 --tool-path bin/tools;Assert-ToolExit 'WiX'}
  $full="bin\$($PayloadName)Full"
  $payload=$PayloadName+$Edition
@@ -14,6 +15,7 @@ try {
  $compiler="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
  Set-Content bin\SetupVersion.cs ('[assembly: System.Reflection.AssemblyVersion("'+$version+'")]') -Encoding ASCII
  Add-Content bin\SetupVersion.cs ('[assembly: System.Reflection.AssemblyInformationalVersion("'+$release+'")]') -Encoding ASCII
+ if($Stage -in 'Local','Components'){
  if(!$SkipPublish){
     $common=@('publish','../src/App','-c','Release','-r','win-x64','-p:DisableTransitiveFrameworkReferenceDownloads=true','-p:WindowsAppSDKSelfContained=true')
     dotnet @common --self-contained true -p:PublishTrimmed=false --artifacts-path ../artifacts/packFull -o $full
@@ -43,7 +45,7 @@ try {
    & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/out:$dir\FileConverter.exe" LiteLauncher.cs bin\SetupVersion.cs
    Assert-ToolExit 'Lite launcher'
  }elseif(!$runtime.includedFrameworks -or !(Test-Path "$dir\coreclr.dll")){throw 'Missing Full runtime'}
- $vs=& "$env:ProgramFiles (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+ $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
  $crt=Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
  if(!$crt){throw 'Missing Visual C++ x64 redistributable files'}
  foreach($dll in 'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll'){
@@ -58,6 +60,7 @@ try {
  Assert-ToolExit 'MakeAppx'
  $files=@("bin/$payload/FileConverter.exe","bin/$payload/FileConverterShell.dll","bin/$payload/Identity.msix")
  if($Edition -eq 'Lite'){$files+="$dir\FileConverter.App.exe"}
+ if($Stage -eq 'Local'){
  if($SigningThumbprint){
    if(Test-Path bin/$payload/DeveloperIdentity){throw 'Use a clean publish directory for production signing'}
    $sign=@('/sha1' ,$SigningThumbprint)
@@ -79,18 +82,37 @@ try {
  }
  & "$sdk/signtool.exe" sign /fd SHA256 @sign @files
  Assert-ToolExit 'Signing'
+ }
  & $compiler /nologo /target:winexe /platform:x64 /optimize+ "/out:bin\Worker-$Edition.exe" Worker.cs
  Assert-ToolExit 'Windowless MSI helper'
+ if($Stage -eq 'Components'){
+    $out=New-Item -ItemType Directory -Force "bin/Components/$Edition"
+    Copy-Item ($files+@("$dir/FileConverter.dll","$dir/Core.dll","bin/Worker-$Edition.exe")) $out.FullName
+    return
+ }
+ }
+ if($Stage -ne 'Setup'){
  $appPri=if($Edition -eq "Lite"){"FileConverter.App.pri"}else{"FileConverter.pri"}
  & ./bin/tools/wix.exe build Product.wxs -d "PayloadName=$payload" -d "Edition=$Edition" -d "AppPri=$appPri" -arch x64 -intermediateFolder bin/obj$Edition -o bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI'
+ if($Stage -eq 'Msi'){
+    $out=New-Item -ItemType Directory -Force "bin/Msi/$Edition"
+    Copy-Item "bin/FileConverter-$Edition-x64.msi" $out.FullName
+    return
+ }
  & "$sdk/signtool.exe" sign /fd SHA256 @sign bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI signing'
+ }
  $fileCount=@(Get-ChildItem $dir -Recurse -File -Exclude *.pdb).Count
  Set-Content "bin\Count$Edition.cs" "internal static class Payload { internal const int Files=$fileCount; }" -Encoding ASCII
  $setup="bin\FileConverter-$release-$Edition-Setup-x64.exe"
  & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico Setup.cs LogoArt.cs "bin\Count$Edition.cs" bin\SetupVersion.cs
  Assert-ToolExit 'Setup EXE'
+ if($Stage -eq 'Setup'){
+    $out=New-Item -ItemType Directory -Force "bin/Setup/$Edition"
+    Copy-Item $setup $out.FullName
+    return
+ }
  & "$sdk/signtool.exe" sign /fd SHA256 @sign $setup
  Assert-ToolExit 'Setup EXE signing'
 }finally{

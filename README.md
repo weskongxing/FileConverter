@@ -10,6 +10,10 @@
 
 构建前在仓库根目录执行 `./Installer/RestoreMiddleware.ps1`。脚本从固定上游提交恢复运行依赖并验证 SHA-256。已有文件校验通过时无需联网。
 
+## Code signing policy
+
+[Code signing policy](SIGNING.md) · [Windows CI](https://github.com/weskongxing/FileConverter/actions/workflows/windows.yml)
+
 ## 安装版本
 
 两版均支持 Windows 10 / 11 x64，共用配置、预设、历史和安装目录。请先退出应用，再安装所选版本。可同版本互换，后安装的版本替换前一版。

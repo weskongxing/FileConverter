@@ -1,0 +1,156 @@
+name: Windows release
+on:
+  push:
+    branches: [integration]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+        description: Request production signing and publish the approved commit
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: ./Installer/RestoreMiddleware.ps1
+      - run: dotnet run --project tests/Checks.csproj -c Release
+      - name: Build and test both installers without signing
+        shell: pwsh
+        run: |
+          foreach($stage in 'Components','Msi','Setup'){
+            foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Edition $e -Stage $stage }
+          }
+          foreach($exe in Get-ChildItem Installer/bin/Setup/*/*.exe){
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/InstallerDesktop.ps1 -Exe $exe.FullName
+            if($LASTEXITCODE){throw 'Installer check failed'}
+          }
+  release:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/integration' && github.repository == 'weskongxing/FileConverter'
+    environment: production
+    concurrency: production-release
+    runs-on: windows-2025
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    env:
+      SIGNPATH_SUBJECT: ${{ vars.SIGNPATH_SUBJECT }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validate approved commit, publisher and draft
+        env:
+          APPROVED: ${{ vars.SIGNPATH_APPROVED_SHA }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if($env:APPROVED -cne $env:GITHUB_SHA){throw 'Commit not approved'}
+          $publisher=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Publisher
+          if(!$env:SIGNPATH_SUBJECT -or $publisher -cne $env:SIGNPATH_SUBJECT -or $publisher -eq 'CN=weskongxing.FileConverter'){throw 'Review publisher first'}
+          $v=([xml](Get-Content version.xml -Raw)).Version.Latest.Display
+          if($v -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid version'}
+          $draft=gh release view "v$v" --json isDraft,targetCommitish | ConvertFrom-Json
+          if(!$draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA){throw 'Draft must target this exact commit'}
+          "VERSION=$v" >> $env:GITHUB_ENV
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: ./Installer/RestoreMiddleware.ps1
+      - run: |
+          foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Stage Components -Edition $e }
+      - uses: actions/upload-artifact@v7
+        id: uploadComponents
+        with:
+          name: unsigned-Components-${{ github.run_attempt }}
+          path: Installer/bin/Components/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: SignPath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: components
+          github-artifact-id: ${{ steps.uploadComponents.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 5400
+          output-artifact-directory: Installer/bin/signed-Components
+      - run: ./Installer/VerifyStage.ps1 -Stage Components
+      - run: |
+          foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Stage Msi -Edition $e }
+      - uses: actions/upload-artifact@v7
+        id: uploadMsi
+        with:
+          name: unsigned-Msi-${{ github.run_attempt }}
+          path: Installer/bin/Msi/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: SignPath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: msi
+          github-artifact-id: ${{ steps.uploadMsi.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 5400
+          output-artifact-directory: Installer/bin/signed-Msi
+      - run: ./Installer/VerifyStage.ps1 -Stage Msi
+      - run: |
+          foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Stage Setup -Edition $e }
+      - uses: actions/upload-artifact@v7
+        id: uploadSetup
+        with:
+          name: unsigned-Setup-${{ github.run_attempt }}
+          path: Installer/bin/Setup/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: SignPath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.uploadSetup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 5400
+          output-artifact-directory: Installer/bin/signed-Setup
+      - run: ./Installer/VerifyStage.ps1 -Stage Setup
+      - name: Check signed installers and generate checksums
+        run: |
+          foreach($e in 'Lite','Full'){
+            $file="dist/FileConverter-$env:VERSION-$e-Setup-x64.exe"
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/InstallerDesktop.ps1 -Exe $file
+            if($LASTEXITCODE){throw 'Installer check failed'}
+            (Get-FileHash $file).Hash+'  '+(Split-Path $file -Leaf) >> dist/SHA256SUMS.txt
+          }
+      - uses: actions/attest@v4
+        with:
+          subject-path: dist/*.exe
+      - name: Publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets=(Get-ChildItem dist -File).FullName
+          if($assets.Count -ne 3){throw 'Unexpected assets'}
+          $tag="v$env:VERSION"
+          $draft=gh release view $tag --json isDraft,targetCommitish,assets | ConvertFrom-Json
+          if(!$draft.isDraft -or $draft.targetCommitish -ne $env:GITHUB_SHA -or $draft.assets.Count){throw 'Review draft before publishing'}
+          gh release upload $tag @assets
+          if($LASTEXITCODE){throw 'Upload failed'}
+          gh release edit $tag --draft=false --prerelease=false --latest
