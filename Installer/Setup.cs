@@ -33,6 +33,50 @@ internal static class Setup
     [DllImport("msi.dll",CharSet=CharSet.Unicode)]
     static extern int MsiGetProductInfoEx(string code,string sid,int context,string property,System.Text.StringBuilder value,ref int length);
 
+    internal static bool SameVersion(bool machine,string edition)
+    {
+        var code=new System.Text.StringBuilder(39);
+        for(int i=0;MsiEnumRelatedProducts("{A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4}",0,i,code)==0;i++){
+            var value=new System.Text.StringBuilder(128);
+            int length=value.Capacity;
+            if(MsiGetProductInfoEx(code.ToString(),null,machine?4:2,"InstalledProductName",value,ref length)!=0 ||
+                value.ToString()!="File Converter "+edition)continue;
+            length=value.Capacity;
+            if(MsiGetProductInfoEx(code.ToString(),null,machine?4:2,"VersionString",value,ref length)==0 &&
+                new Version(value.ToString()).ToString(3)==Assembly.GetExecutingAssembly().GetName().Version.ToString(3))return true;
+        }
+        return false;
+    }
+
+    static bool InstallerBusy(){
+        try{
+            using(var mutex=System.Threading.Mutex.OpenExisting(@"Global\_MSIExecute",
+                System.Security.AccessControl.MutexRights.Synchronize|System.Security.AccessControl.MutexRights.Modify)){
+                try{if(!mutex.WaitOne(0))return true;}
+                catch(System.Threading.AbandonedMutexException){}
+                mutex.ReleaseMutex();
+            }
+        }catch(System.Threading.WaitHandleCannotBeOpenedException){}
+        catch(UnauthorizedAccessException){} // Let MSI arbitrate if the mutex ACL denies probing.
+        return false;
+    }
+
+    internal static int Retry(Func<bool> occupied,Func<int> execute,Func<int,bool> delay,Action waiting){
+        var clock=Stopwatch.StartNew();
+        bool notified=false;
+        while(true){
+            if(delay(0))return 1602;
+            if(!occupied()){
+                int result=execute();
+                if(result!=1618)return result;
+                notified=false;
+            }
+            if(clock.Elapsed.TotalMinutes>=5)return 1618;
+            if(!notified){waiting();notified=true;}
+            if(delay(2000))return 1602;
+        }
+    }
+
     // Windows Installer handles related products in the same context transactionally.
     static int RemoveOtherScope(bool machine,string log)
     {
@@ -195,7 +239,7 @@ internal static class Setup
             options += " ALLUSERS=2 MSIINSTALLPERUSER=" + (machine ? "\"\"" : "1");
             if (!uninstall)
                 options += " INSTALLFOLDER=\"" + Normalize(directory) + "\"";
-            if (window != null) window.Installing();
+
             if (classic && !uninstall) options += " FC_CLASSIC_ONLY=1";
             bool switching=!uninstall && Existing(!machine)!=null;
             if(switching)options+=" FC_SWITCH=1";
@@ -203,23 +247,36 @@ internal static class Setup
                 if(window.Cancelled)return 1602;
                 options+=" FC_CANCEL="+window.CancelId;
             }
-            int result;
-            if(window!=null && !machine && !uninstall){
-                string properties=options.Substring(options.IndexOf("ALLUSERS=",StringComparison.Ordinal));
-                var transaction=Task.Run(()=>InstallLocal(package,properties,window));
-                MonitorLog(transaction.Wait,window,false);
-                result=transaction.Result;
-            }else result=Execute(options,machine,window,uninstall);
+            if(window!=null && window.Repair)options+=" FC_REPAIR=1 REINSTALLMODE=amus";
+            int result=Retry(InstallerBusy,delegate {
+                if(window!=null){
+                    window.Installing();
+                    if(window.Cancelled)return 1602;
+                }
+                if(window!=null && !machine && !uninstall){
+                    string properties=options.Substring(options.IndexOf("ALLUSERS=",StringComparison.Ordinal));
+                    var transaction=Task.Run(()=>InstallLocal(package,properties,window));
+                    MonitorLog(transaction.Wait,window,false);
+                    return transaction.Result;
+                }
+                return Execute(options,machine,window,uninstall);
+            },delegate(int ms){
+                if(window!=null)return window.WaitCancel(ms);
+                System.Threading.Thread.Sleep(ms);return false;
+            },delegate {if(window!=null)window.Waiting();});
             if(result!=0 && result!=3010)return window!=null && window.Cancelled && result==1603?1602:result;
             // Keep the previous scope intact until the replacement transaction commits.
             if(switching){
-                int removed=RemoveOtherScope(machine,stem+"-previous.log");
+                int removed=Retry(InstallerBusy,()=>RemoveOtherScope(machine,stem+"-previous.log"),
+                    delegate(int ms){System.Threading.Thread.Sleep(ms);return false;},delegate {});
                 if(removed!=0)return removed;
             }
             return result;
         }
+
         catch (Exception ex)
         {
+            if(ex is System.ComponentModel.Win32Exception && ((System.ComponentModel.Win32Exception)ex).NativeErrorCode==1223)return 1602;
             if (window != null) window.Failure = ex.Message;
             return 1603;
         }
@@ -249,7 +306,7 @@ internal sealed class Wizard : Form
     internal bool Cancelled {get {return cancellation.WaitOne(0);}}
     void CancelInstall(){
         if(!busy){Close();return;}
-        if(uninstall || Cancelled || !secondary.Enabled)return;
+        if((uninstall && !waiting) || Cancelled || !secondary.Enabled)return;
         cancellation.Set();
         secondary.Enabled=false;
         UpdatePage(L("正在取消安装","Canceling setup"),L("正在等待当前步骤结束并回退更改，请稍候。","Waiting for the current operation and rolling back changes."));
@@ -369,7 +426,33 @@ internal sealed class Wizard : Form
     }
 
     string heading, detail;
-    bool busy, finished;
+    bool busy, finished, waiting;
+    internal bool Repair;
+    internal bool WaitCancel(int milliseconds){return cancellation.WaitOne(milliseconds);}
+    internal void Waiting(){
+        BeginInvoke((Action)delegate {
+            if(Cancelled || finished)return;
+            waiting=true;
+            secondary.Visible=true;
+            UpdatePage(L("正在等待 Windows Installer","Waiting for Windows Installer"),
+                L("其他程序正在安装，请稍候。完成后将自动继续。","Another installation is in progress. Setup will resume automatically."));
+        });
+    }
+    internal string Explain(int code){
+        string message;
+        switch(code){
+            case 1618: message=L("其他安装仍在进行，请在完成后重试。","Another installation is still running. Try again when it finishes.");break;
+            case 5: case 1925: message=L("权限不足，请以管理员身份重试。","Insufficient permissions. Run setup as administrator.");break;
+            case 112: message=L("磁盘空间不足，请清理空间后重试。","Free some disk space and try again.");break;
+            case 1603: message=L("安装未完成，请关闭 File Converter 后重试，或查看日志。","Close File Converter and retry, or check the setup log.");break;
+            case 1605: message=L("未找到已安装的产品。","The installed product was not found.");break;
+            case 1619: case 1620: message=L("无法读取安装包，请重新下载。","Cannot read the installer. Download it again.");break;
+            case 1625: message=L("系统策略阻止安装，请联系管理员。","System policy blocked setup. Contact your administrator.");break;
+            case 1638: message=L("已安装其他版本，请检查版本号。","Another version is installed. Check the version number.");break;
+            default:message=L("安装失败，请查看日志。","Setup failed. Check the log.");break;
+        }
+        return message+" ("+code+")";
+    }
     string L(string cn, string en) { return zh ? cn : en; }
     int S(int n) { return (int)Math.Round(n * scale); }
 
@@ -436,10 +519,24 @@ internal sealed class Wizard : Form
             choices.Controls.AddRange(new Control[]{user,global,custom,label,path,browse});
             Controls.Add(choices);
         }
+        if(!remove && Setup.Existing(machine)!=null && Setup.SameVersion(machine,Edition)){
+            Repair=true;
+            choices.Visible=false;
+            primary.Text=L("修复安装","Repair");
+            secondary.Text=L("启动应用","Launch app");
+            secondary.Enabled=File.Exists(Path.Combine(Setup.Existing(machine),"FileConverter.exe"));
+            UpdatePage(L("已安装相同版本","Already installed"),L("可以直接启动 File Converter，或修复当前安装并保留个人设置。","Launch File Converter or repair this installation and keep your settings."));
+        }
         Activated+=delegate { Invalidate(true); };
         Deactivate+=delegate { Invalidate(true); };
         AcceptButton=primary; CancelButton=secondary;
-        secondary.Click+=delegate { CancelInstall(); };
+        if(Repair)CancelButton=null;
+        secondary.Click+=delegate {
+            if(Repair && !busy && !finished){
+                try{Process.Start(Path.Combine(Setup.Existing(machine),"FileConverter.exe"));Result=0;Close();}
+                catch(Exception ex){MessageBox.Show(this,ex.Message);}
+            }else CancelInstall();
+        };
         primary.Click+=Start;
         FormClosing+=delegate(object sender,FormClosingEventArgs e){ if(busy && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;CancelInstall();} };
         progress.SetBounds(S(34),S(260),S(468),S(6));
@@ -529,6 +626,7 @@ internal sealed class Wizard : Form
     {
         BeginInvoke((Action)delegate {
             if(Cancelled)return;
+            waiting=false;secondary.Visible=!uninstall;
             UpdatePage(uninstall?L("正在卸载","Uninstalling"):L("正在安装","Installing"),
                 uninstall?L("正在移除应用及资源管理器菜单。","Removing the app and Explorer commands."):
                 L("正在复制并压缩程序文件，配置资源管理器右键菜单。","Copying and compressing files and configuring Explorer commands."));
@@ -549,7 +647,7 @@ internal sealed class Wizard : Form
         }
         if(busy)return;
         bool machine=global.Checked;
-        var directory=custom.Checked?path.Text:Setup.DefaultPath(machine);
+        var directory=Repair?Setup.Existing(machine):custom.Checked?path.Text:Setup.DefaultPath(machine);
         if(!uninstall)
         {
             try
@@ -572,6 +670,9 @@ internal sealed class Wizard : Form
         ClientSize=new Size(S(536),S(374));
         primary.Top=secondary.Top=ClientSize.Height-S(59);
         busy=true;
+        secondary.Text=L("取消","Cancel");
+        secondary.Enabled=true;
+        CancelButton=secondary;
         primary.Visible=false;
         secondary.Left=primary.Left;
         secondary.Visible=!uninstall;
@@ -599,6 +700,6 @@ internal sealed class Wizard : Form
             L("操作未完成","Setup failed"),ok?(Result==3010?L("请重新启动 Windows 以完成更改。","Restart Windows to finish."):
             uninstall?L("你的个人设置和转换文件已保留。","Your settings and converted files have been kept."):
             L("可从开始菜单打开 File Converter，或右键单击文件开始转换。","Open File Converter from Start or right-click a file to convert it.")):
-            Failure??L("Windows Installer 错误 ","Windows Installer error ")+Result);
+            Failure??Explain(Result));
     }
 }

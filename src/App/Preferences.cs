@@ -58,7 +58,7 @@ public sealed partial class App
         Option("\uE823",L("延迟关闭","Close delay"),L("转换完成后延后关闭窗口的时间","Time to wait before closing the window after conversion"),delay);
         Option("\uE73F",L("后台运行","Background mode"),L("关闭进度窗口时直接转入后台","Continue in background"),bg);
         void CompactOption()=>Option("\uE712",L("精简右键菜单","Compact context menu"),
-            L("最多显示 12 个预设，点击“更多”将所选文件导入转换页","Show up to 12 presets. Choose More to import the selection into Convert files."),compact);
+            L("减少右键菜单的显示内容","Show fewer items in the context menu"),compact);
         bool modern=OperatingSystem.IsWindowsVersionAtLeast(10,0,22000);
         if(!modern)CompactOption();
         Option("\uE700",L("预设图标","Preset icons"),L("在现代右键菜单中显示图标","Show icons in the modern context menu"),icons);
@@ -69,13 +69,12 @@ public sealed partial class App
             var installed=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\weskongxing\FileConverter","InstallPath",null) as string
                 ?? Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\Software\weskongxing\FileConverter","InstallPath",null) as string;
             if(string.Equals(installed?.TrimEnd('\\'),AppContext.BaseDirectory.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)){
-                try{_ = Windows.ApplicationModel.Package.Current.Id.Name;}
-                catch(Exception){
+                if(Identity.Registered()==false){
                     var note=new InfoBar{IsOpen=true,Severity=InfoBarSeverity.Warning,
                         Title=L("现代右键菜单未注册，经典菜单仍可使用。","Modern menu unavailable. Classic menu is still available."),
                         Message=L("开发测试包需要开发者模式。","Developer builds require Developer Mode.")};
                     note.ActionButton=Button(L("重试注册","Retry registration"),async ()=>{
-                        try{await Identity.Register();note.Severity=InfoBarSeverity.Success;note.Title=L("已注册，请重启应用","Registered. Restart the app.");note.Message="";note.ActionButton=null;}
+                        try{await Identity.Register();if(Identity.Registered()!=true){note.Message=L("无法确认注册状态。","Could not verify registration.");return;}note.Severity=InfoBarSeverity.Success;note.Title=L("已注册，请重启应用","Registered. Restart the app.");note.Message="";note.ActionButton=null;}
                         catch(Exception ex){note.Message=ex.Message;}
                     });
                     body.Children.Add(note);

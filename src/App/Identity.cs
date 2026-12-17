@@ -6,6 +6,21 @@ using FileConverter.Services;
 namespace Fluent;
 internal static class Identity
 {
+    public static bool? Registered()
+    {
+        try{
+            var packages=new PackageManager().FindPackagesForUser("", "weskongxing.FileConverter", "CN=weskongxing.FileConverter");
+            foreach(var package in packages)
+                if(package.Status.VerifyIsOK() && Path.TrimEndingDirectorySeparator(package.EffectiveExternalLocation.Path)
+                    .Equals(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory),StringComparison.OrdinalIgnoreCase))
+                    return true;
+            return false;
+        }catch(Exception ex){
+            FileConverter.Diagnostics.Debug.Log(ex.Message);
+            return null;
+        }
+    }
+
     public static async Task Register()
     {
         if(!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))return;

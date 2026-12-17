@@ -1,5 +1,11 @@
 # Change Log
 
+## 1.2.8 · 2026-12-17
+
+- Check Windows Installer availability, wait with cancellation and retry error 1618 for up to five minutes. Explain common failures in Chinese and English.
+- Offer launch or repair for the same installed version and edition.
+- Check the registered Explorer package and its external path independently of the desktop process. Shorten the compact menu description.
+
 ## 1.2.7 · 2026-12-16
 
 - Keep the WinUI process independent of the Explorer extension's sparse package identity. This prevents the app from exiting when Explorer activates the registered menu server.
