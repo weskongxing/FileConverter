@@ -27,6 +27,15 @@ try {
         & "$PSScriptRoot/Pack.ps1" @params -Stage Setup
         $setup=(Get-Item "$bin/Setup/$edition/*.exe").FullName
         Invoke-MenuSignature @($setup)
+        foreach($binary in @($setup,"$bin/Worker-$edition.exe")){
+            $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes($binary))
+            $stream=$assembly.GetManifestResourceStream('MenuTrust.cer')
+            if(!$stream){throw 'Missing consent certificate'}
+            try{
+                $hash=(Get-FileHash -InputStream $stream).Hash
+                if($hash -ne (Get-FileHash $public).Hash){throw 'Wrong embedded certificate'}
+            }finally{$stream.Dispose()}
+        }
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/InstallerDesktop.ps1 -Exe $setup
         if($LASTEXITCODE){throw 'Setup verification failed'}
         Copy-Item -LiteralPath $setup -Destination menu-test

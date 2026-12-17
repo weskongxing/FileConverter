@@ -1,6 +1,6 @@
 # Code signing policy
 
-Production signing is disabled pending an approved signing provider. No certificate or endorsement has been issued. The planned attribution after approval is “Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)”.
+Production signing is disabled pending an approved signing provider. No certificate or endorsement has been issued. Do not attribute test signatures to a certificate authority.
 
 Repository maintainer and proposed approver: [weskongxing](https://github.com/weskongxing). Reviewer assignments must be confirmed before signing. Only reviewed commits on integration may enter production. Signing requires manual approval in SignPath. We do not request signatures on third-party dependencies.
 

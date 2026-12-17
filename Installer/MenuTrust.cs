@@ -34,6 +34,26 @@ internal static class MenuTrust
         }
     }
 
+    internal static bool RequiresUninstall(string directory)
+    {
+        if(String.IsNullOrEmpty(directory))return false;
+        string launcher=Path.Combine(directory,"FileConverter.exe");
+        if(!File.Exists(launcher))return false;
+        X509Certificate2 previous;
+        try { previous=new X509Certificate2(X509Certificate.CreateFromSignedFile(launcher)); }
+        catch(System.Security.Cryptography.CryptographicException){return false;}
+        using(previous){
+            if(previous.Subject!="CN=weskongxing.FileConverter" ||
+                (Certificate!=null && previous.Thumbprint==Certificate.Thumbprint))return false;
+            using(var store=new X509Store(StoreName.TrustedPeople,StoreLocation.LocalMachine)){
+                store.Open(OpenFlags.ReadOnly);
+                foreach(var item in store.Certificates.Find(X509FindType.FindByThumbprint,previous.Thumbprint,false))
+                    if(item.FriendlyName=="FileConverter.Menu."+previous.Thumbprint)return true;
+            }
+        }
+        return false;
+    }
+
     internal static DialogResult Ask(IWin32Window owner,bool zh)
     {
         if(Certificate==null || Find()!=null ||

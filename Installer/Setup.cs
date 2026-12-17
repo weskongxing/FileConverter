@@ -202,6 +202,16 @@ internal static class Setup
         }
 
         bool machine=Existing(false)==null && Existing(true)!=null;
+        if(!uninstall && (MenuTrust.RequiresUninstall(Existing(false)) || MenuTrust.RequiresUninstall(Existing(true)))){
+            if(!quiet){
+                string language=CultureInfo.CurrentUICulture.Name;
+                MessageBox.Show(language=="zh-CN" || language=="zh-SG" || language=="zh-Hans" ?
+                    "已安装的测试版使用其他证书。请先卸载旧版以移除旧证书，再运行安装程序。用户设置将保留。" :
+                    "Uninstall the previous test build first to remove its certificate, then run setup again. Your settings will be kept.",
+                    "File Converter",MessageBoxButtons.OK,MessageBoxIcon.Information);
+            }
+            return 1638;
+        }
         if (quiet) return Run(classic, uninstall, null, machine, Existing(machine) ?? DefaultPath(machine));
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         Application.EnableVisualStyles();
