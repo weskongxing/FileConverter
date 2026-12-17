@@ -1,10 +1,16 @@
 # Code signing policy
 
-SignPath Foundation approval is pending. No certificate or endorsement has been issued. The planned attribution after approval is “Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)”.
+Production signing is disabled pending an approved signing provider. No certificate or endorsement has been issued. The planned attribution after approval is “Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)”.
 
 Repository maintainer and proposed approver: [weskongxing](https://github.com/weskongxing). Reviewer assignments must be confirmed before signing. Only reviewed commits on integration may enter production. Signing requires manual approval in SignPath. We do not request signatures on third-party dependencies.
 
 Privacy policy: File conversion runs locally. The runtime download and external links open only on user request. Restoring dependencies and obtaining signing attestations are build-time operations.
+
+## Isolated Explorer menu tests
+
+Local builds are unsigned. After the workflow is present on the default branch, dispatch it manually against integration. The menu-test workflow creates one non-exportable key on a disposable GitHub-hosted runner for both editions. Only a DER public certificate is embedded in the setup and MSI worker. The private key is deleted in a finally block. The workflow has read-only repository permissions and no release step. Keep test EXEs only for an explicitly authorized run. Anyone with artifact access can retrieve retained files.
+
+Verify the installer SHA-256 and the certificate fingerprint against the run before approving machine-wide trust. Each run uses a new 30-day certificate. Test installers are not intended for long-term deployment. Uninstall the previous test build before changing signers. If another account still uses the package, trust is retained. The silent installer never grants new trust. The uninstaller may require elevation to remove trust.
 
 ## Release checklist
 

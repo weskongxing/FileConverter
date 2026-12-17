@@ -1,7 +1,5 @@
 name: Self-signed menu test
 on:
-  push:
-    branches: [validation/menu-trust-1217]
   workflow_dispatch:
     inputs:
       retain_installers:
@@ -12,7 +10,7 @@ permissions:
   contents: read
 jobs:
   build:
-    if: github.repository == 'weskongxing/FileConverter' && (github.ref == 'refs/heads/integration' || github.ref == 'refs/heads/validation/menu-trust-1217')
+    if: github.repository == 'weskongxing/FileConverter' && github.ref == 'refs/heads/integration'
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
@@ -28,7 +26,7 @@ jobs:
         env:
           FC_RUNNER_ENVIRONMENT: ${{ runner.environment }}
       - uses: actions/upload-artifact@v7
-        if: github.event_name == 'push' || inputs.retain_installers
+        if: inputs.retain_installers
         with:
           name: local-menu-test
           path: menu-test/*.exe
