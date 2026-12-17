@@ -18,7 +18,7 @@
 
 ## 安装版本
 
-安装根目录只保留启动器 `FileConverter.exe`、`LICENSE.md` 和 `App`。请使用根目录启动器运行两版。应用、运行库、转换工具和扩展位于 `App`。独立语言资源集中在 `App/Languages`，发布时保留简体中文和英文。WinUI 另需固定的 `App/zh-CN` 和 `App/en-US` 原生资源查找路径，请勿删除。
+安装根目录只保留启动器 `FileConverter.exe`、卸载程序 `Uninstall.exe`、`LICENSE.md` 和 `App`。请使用根目录启动器运行两版。双击安装目录中的 `Uninstall.exe` 可打开 Windows 卸载确认窗口，取消不会卸载。解压版没有 MSI 安装记录，退出程序后可直接移除解压目录。应用、运行库、转换工具和扩展位于 `App`。独立语言资源集中在 `App/Languages`，发布时保留简体中文和英文。WinUI 另需固定的 `App/zh-CN` 和 `App/en-US` 原生资源查找路径，请勿删除。
 
 两版均支持 Windows 10 / 11 x64，共用配置、预设、历史和安装目录。请先退出应用，再安装所选版本。可同版本互换，后安装的版本替换前一版。
 

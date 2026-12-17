@@ -2,6 +2,7 @@
 
 ## 1.0.0 · 2026-12-17
 
+- Add a root Uninstall.exe that checks the installation path and related MSI product before opening Windows uninstall confirmation.
 - Group the runtime under App, keep English and Simplified Chinese satellite resources, and retain native XAML lookup paths.
 - Count actual exported Office pages, isolate temporary documents and roll back partially published outputs.
 - Protect newer and damaged settings, limit request waits and defer shell registration until MSI commit.

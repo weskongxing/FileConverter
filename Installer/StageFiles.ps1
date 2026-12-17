@@ -1,7 +1,7 @@
 function Get-StageNames($Stage,$Edition) {
     switch($Stage){
         'Components' {
-            'FileConverter.exe','FileConverterShell.dll','Identity.msix','FileConverter.dll','Core.dll',"Worker-$Edition.exe"
+            'FileConverter.exe','Uninstall.exe','FileConverterShell.dll','Identity.msix','FileConverter.dll','Core.dll',"Worker-$Edition.exe"
             'FileConverter.App.exe'
         }
         'Msi' {"FileConverter-$Edition-x64.msi"}

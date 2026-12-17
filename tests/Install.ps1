@@ -48,16 +48,21 @@ try{
  }
  $variants=@($Edition)
  if($SwitchEdition){$variants+=@('Lite','Full') | Where-Object {$_ -ne $Edition};$variants+=$Edition}
+ $hive=if($Machine){'HKLM:'}else{'HKCU:'}
  foreach($variant in $variants){
   Invoke-TestInstaller 'i' $variant
   if($CancelAt){
     if((Test-Path "$root/FileConverter.exe") -or (Test-Path $desktop) -or (Test-Path $shortcut) -or
         (Test-Path -LiteralPath $menu) -or (Get-AppxPackage -Name $package) -or
-        (Test-Path 'HKCU:\Software\weskongxing\FileConverter')){throw 'Rollback left an installation behind'}
+        (Test-Path "$root/Uninstall.exe") -or
+        (Test-Path "$hive\Software\weskongxing\FileConverter")){throw 'Rollback left an installation behind'}
     'PASS rollback'
     break
   }
   $installed=$variant
+  if(!(Test-Path "$root/Uninstall.exe")){throw 'Missing uninstall entry'}
+  $code=(Get-ItemProperty "$hive\Software\weskongxing\FileConverter").ProductCode
+  if(!$code -or !(Test-Path "$hive\Software\Microsoft\Windows\CurrentVersion\Uninstall\$code")){throw 'Missing product registration'}
   if($Upgrade120 -and (Test-Path "$legacy/FileConverter.exe")){throw "Old executable remains"}
   foreach($component in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll'){
      if((Test-Path "$root/App/$component") -ne ($variant -eq 'Full')){throw "Wrong runtime in $variant ($component)"}
@@ -87,6 +92,8 @@ try{
  }
 }finally{
  if($installed){Invoke-TestInstaller 'x' $installed}
+ if($installed -and (Test-Path "$root/Uninstall.exe")){throw 'Uninstall entry remains'}
+ if($installed -and (Get-ItemProperty -LiteralPath "$hive\Software\weskongxing\FileConverter" -Name ProductCode -ErrorAction SilentlyContinue)){throw 'Product code remains'}
  if($installed -and (Test-Path $desktop)){throw "Desktop shortcut remains"}
  "Remaining appx: "+[bool](Get-AppxPackage -Name $package)
  "Remaining classic: "+(Test-Path -LiteralPath $menu)

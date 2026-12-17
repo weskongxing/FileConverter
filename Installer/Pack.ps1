@@ -56,6 +56,8 @@ try {
  }
  & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/out:$root\FileConverter.exe" "/define:$Edition" LiteLauncher.cs bin\SetupVersion.cs
  Assert-ToolExit 'Launcher'
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/out:$root\Uninstall.exe" Uninstall.cs bin\SetupVersion.cs
+ Assert-ToolExit 'Uninstaller'
  $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
  $crt=Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
  if(!$crt){throw 'Missing Visual C++ x64 redistributable files'}
@@ -70,7 +72,7 @@ try {
  $xml.Settings.ConversionPreset|ForEach-Object {$_.Name+"`t"+($_.InputTypes -join ",")}|Set-Content $dir/default.tsv -Encoding Unicode
  & "$sdk/makeappx.exe" pack /d Identity /p $dir/Identity.msix /nv /o
  Assert-ToolExit 'MakeAppx'
- $files=@("$root/FileConverter.exe","$dir/FileConverterShell.dll","$dir/Identity.msix")
+ $files=@("$root/FileConverter.exe","$root/Uninstall.exe","$dir/FileConverterShell.dll","$dir/Identity.msix")
  $files+="$dir\FileConverter.App.exe"
  if($Stage -eq 'Local'){
  if($SigningThumbprint){

@@ -22,6 +22,8 @@ try{
         & "$StageRoot/tools/wix.exe" msi decompile $msi -o "$work/package.wxs" -x "$work/extract"
         if($LASTEXITCODE){throw 'Payload inspection failed'}
         $xml=[xml](Get-Content "$work/package.wxs" -Raw -Encoding UTF8)
+        $registration=$xml.SelectNodes("//*[local-name()='RegistryValue' and @Name='ProductCode' and @Value='[ProductCode]']")
+        if($registration.Count -ne 1){throw 'Missing MSI product code registration'}
         foreach($name in Get-StageNames Components $edition){
             if($name -like 'Worker-*'){
                 $embedded="$work/extract/Binary/Worker"

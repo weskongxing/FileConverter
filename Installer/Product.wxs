@@ -22,6 +22,7 @@
      <Shortcut Id="DesktopLaunch" Directory="DesktopFolder" Name="File Converter" WorkingDirectory="INSTALLFOLDER" Advertise="no"/>
      <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="File Converter" WorkingDirectory="INSTALLFOLDER" Advertise="no"/>
     </File>
+    <RegistryValue Root="HKMU" Key="Software\weskongxing\FileConverter" Name="ProductCode" Type="string" Value="[ProductCode]"/>
     <RegistryValue Root="HKMU" Key="Software\weskongxing\FileConverter" Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
     <RegistryValue Root="HKMU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Type="string" Value="[INSTALLFOLDER]App\FileConverterShell.dll"/>
     <RegistryValue Root="HKMU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment"/>

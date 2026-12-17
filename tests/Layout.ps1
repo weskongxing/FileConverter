@@ -5,7 +5,16 @@ foreach($edition in 'Full','Lite'){
     $root=(Resolve-Path "$Base$edition").Path
     $app="$root/App"
     $top=@(Get-ChildItem $root -Force)
-    if($top.Count -ne 3 -or (Compare-Object @('App','FileConverter.exe','LICENSE.md') $top.Name)){throw "Unexpected root layout $edition"}
+    if($top.Count -ne 4 -or (Compare-Object @('App','FileConverter.exe','Uninstall.exe','LICENSE.md') $top.Name)){throw "Unexpected root layout $edition"}
+    # Invoke only the matching predicate, never the uninstall entry point.
+    $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$root/Uninstall.exe"))
+    $match=$assembly.GetType('Uninstall').GetMethod('Matches',[Reflection.BindingFlags]'NonPublic,Static')
+    $code=[guid]::NewGuid().ToString('B')
+    if(!$match.Invoke($null,@($root,"$root\",$code,$code)) -or
+        $match.Invoke($null,@($root,$app,$code,$code)) -or
+        $match.Invoke($null,@($root,$root,$code,[guid]::NewGuid().ToString('B'))) -or
+        $match.Invoke($null,@($root,$root,'bad','bad'))){throw 'Uninstall product matching failed'}
+    "PASS $edition uninstall product and directory matching"
     $languages=@(Get-ChildItem "$app/Languages" -Directory)
     if(Compare-Object @('en','en-US','zh-CN') $languages.Name){throw 'Unexpected locale directories'}
     $resources=@(Get-ChildItem "$app/Languages" -Recurse -File | Where-Object Name -Match '(\.mui|^Core\.resources\.dll)$')

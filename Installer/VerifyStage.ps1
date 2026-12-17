@@ -12,7 +12,7 @@ $copies=foreach($edition in 'Lite','Full'){
         $path="$root/signed-$Stage/$edition/$name"
         Assert-StageSignature (Get-AuthenticodeSignature -LiteralPath $path) $publisher
         Assert-StageContent "$root/$Stage/$edition/$name" $path
-        $dest=if($Stage -eq 'Setup'){'dist'}elseif($Stage -eq 'Msi' -or $name -like 'Worker-*'){$root}elseif($name -eq "FileConverter.exe"){"$root/app$edition"}else{"$root/app$edition/App"}
+        $dest=if($Stage -eq 'Setup'){'dist'}elseif($Stage -eq 'Msi' -or $name -like 'Worker-*'){$root}elseif($name -in "FileConverter.exe","Uninstall.exe"){"$root/app$edition"}else{"$root/app$edition/App"}
         @{Source=$path; Target="$dest/$name"}
     }
 }
