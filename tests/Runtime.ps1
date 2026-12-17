@@ -13,7 +13,7 @@ $arguments='--conversion-preset "To Jpg" "'+$sample+'"'
 # An isolated hostfxr with no shared frameworks. Do not touch installed runtimes.
 $env:DOTNET_ROOT_X64=Join-Path $env:FC_TEST_HOME 'dotnet'
 $fxr=New-Item -ItemType Directory -Force "$env:DOTNET_ROOT_X64\host\fxr\10.0.0"
-Copy-Item "$($Base)Full\hostfxr.dll" $fxr.FullName
+Copy-Item "$($Base)Full\App\hostfxr.dll" $fxr.FullName
 function Invoke-PromptTest([string]$file,[string]$options,[string]$button){
     $params=@{}
     if($options){$params.ArgumentList=$options}
@@ -50,12 +50,9 @@ if((Get-Content "$env:FC_TEST_HOME\url.txt" -Raw) -ne 'https://aka.ms/dotnet/10.
 foreach($exe in $full,$lite){
     if($exe -eq $lite){Remove-Item Env:DOTNET_ROOT_X64}
     $p=Start-Process -FilePath $exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
-    $app=$p
-    if($exe -eq $lite){
-        if(!$p.WaitForExit(15000) -or $p.ExitCode){throw "Lite launcher error $($p.ExitCode)"}
-        $app=Get-Process -Name FileConverter.App|Where-Object {$_.Path -eq "$($Base)Lite\FileConverter.App.exe" -and $_.StartTime -ge $p.StartTime}|Select-Object -First 1
-        if(!$app){throw 'Missing Lite application'}
-    }
+    if(!$p.WaitForExit(15000) -or $p.ExitCode){throw "Launcher error $($p.ExitCode)"}
+    $app=Get-Process -Name FileConverter.App|Where-Object {$_.Path -eq (Join-Path (Split-Path $exe) 'App\FileConverter.App.exe') -and $_.StartTime -ge $p.StartTime}|Select-Object -First 1
+    if(!$app){throw 'Missing application'}
     try{
         for($i=0;$i -lt 120;$i++){
             Start-Sleep -Milliseconds 100
@@ -67,7 +64,7 @@ foreach($exe in $full,$lite){
         if(!$output -or $app.MainWindowHandle -eq [IntPtr]::Zero){throw "Missing output from $exe"}
         $app.Refresh()
         $clr=$app.Modules|Where-Object ModuleName -eq coreclr.dll|Select-Object -First 1
-        if(!$clr -or (($exe -eq $full) -ne ($clr.FileName -eq "$($Base)Full\coreclr.dll"))){throw 'Incorrect runtime source'}
+        if(!$clr -or (($exe -eq $full) -ne ($clr.FileName -eq "$($Base)Full\App\coreclr.dll"))){throw 'Incorrect runtime source'}
         "PASS $($output.Name) runtime $($clr.FileName)"
         Remove-Item -LiteralPath $output.FullName
     }finally{

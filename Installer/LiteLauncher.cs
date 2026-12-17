@@ -16,7 +16,7 @@ internal static class LiteLauncher
 {
     const string Download = "https://aka.ms/dotnet/10.0/dotnet-runtime-win-x64.exe";
     const uint HostMissing = 0x80008083, FrameworkMissing = 0x80008096, HostLoadFailure = 0x80008082;
-    static readonly bool Chinese = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+    static readonly bool Chinese = (CultureInfo.CurrentUICulture.Name=="zh-CN" || CultureInfo.CurrentUICulture.Name=="zh-SG" || CultureInfo.CurrentUICulture.Name=="zh-Hans");
 
     // Keep the original quoting for Unicode filenames, preset names and --input-files.
     static string Arguments()
@@ -34,7 +34,7 @@ internal static class LiteLauncher
     static int Launch()
     {
         var info = new ProcessStartInfo(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
-            "FileConverter.App.exe"), Arguments()) { UseShellExecute = false };
+            @"App\FileConverter.App.exe"), Arguments()) { UseShellExecute = false };
         var id = Guid.NewGuid().ToString("N");
         info.EnvironmentVariables["FC_LAUNCH_ID"] = id;
         info.EnvironmentVariables["DOTNET_DISABLE_GUI_ERRORS"] = "1";
@@ -68,14 +68,18 @@ internal static class LiteLauncher
                 case HostMissing:
                 case FrameworkMissing:
                 case HostLoadFailure:
+#if Full
+                    MessageBox.Show(Chinese ? "应用文件缺失，请修复安装。" : "Missing application files. Repair the installation.", "File Converter");
+#else
                     Prompt(url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }));
+#endif
                     break;
             }
             return result;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "File Converter Lite", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, "File Converter", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

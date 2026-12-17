@@ -37,6 +37,7 @@ jobs:
             foreach($e in 'Full','Lite'){ ./Installer/Pack.ps1 -Edition $e -Stage $stage }
             Assert-StageFiles $stage "Installer/bin/$stage"
           }
+          ./tests/Layout.ps1
           foreach($exe in Get-ChildItem Installer/bin/Setup/*/*.exe){
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/InstallerDesktop.ps1 -Exe $exe.FullName -StageRoot Installer/bin
             if($LASTEXITCODE){throw 'Installer check failed'}

@@ -1,5 +1,7 @@
 ﻿param([string]$Exe,[string]$Screens)
 $ErrorActionPreference='Stop'
+$child=Join-Path (Split-Path $Exe) 'App/FileConverter.App.exe'
+if(Test-Path $child){$Exe=$child}
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -AssemblyName System.Drawing

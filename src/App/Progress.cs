@@ -13,9 +13,9 @@ using Windows.Storage;
 namespace Fluent;
 public sealed partial class App
 {
-    void Submit(ConversionPreset preset,IEnumerable<string> files)
+    void Submit(ConversionPreset preset,IEnumerable<string> files,Guid requestId)
     {
-        Submit(new Batch(preset.FullName,files.Select(f=>new Work(preset,f)).ToArray()));
+        Submit(new Batch(preset.FullName,files.Select(f=>new Work(preset,f)).ToArray(),requestId));
     }
     void Submit(Batch batch)
     {
@@ -232,7 +232,7 @@ public sealed partial class App
             var dialog=new ContentDialog{XamlRoot=progress.XamlRoot,Title=L("转换尚未完成","Conversion in progress"),Content=remember,PrimaryButtonText=L("后台隐藏","Hide in background"),CloseButtonText=L("取消","Cancel"),DefaultButton=ContentDialogButton.Primary};
             var result=await dialog.ShowAsync();
             if(result==ContentDialogResult.Primary){
-                if(remember.IsChecked==true){cfg.CloseMode="Background";SettingsService.Apply(cfg);}
+                if(remember.IsChecked==true){cfg.CloseMode="Background";Persist();}
                 HideProgress();
             }
         }catch(Exception ex){totals.Text=ex.Message;}finally{asking=false;}

@@ -22,6 +22,9 @@ public partial class SettingsService
     {
         var xml = XElement.Load(path);
         if(xml.Name=="Presets") xml.Name="Settings";
+        int version=(int?)xml.Attribute("SerializationVersion") ?? 1;
+        if(version<1 || version>Settings.Version)throw new UnsupportedSettingsVersion(version);
+        xml.SetAttributeValue("SerializationVersion",version);
         using var reader=xml.CreateReader();
         var settings=(Settings)new XmlSerializer(typeof(Settings)).Deserialize(reader);
         MigrateSettingsToCurrentVersion(settings);
@@ -29,6 +32,27 @@ public partial class SettingsService
         settings.OnDeserializationComplete();
         return settings;
     }
+
+    public sealed class UnsupportedSettingsVersion(int version) : IOException($"Unsupported settings version {version}. Settings are read-only.");
+
+    public static Settings Snapshot(Settings settings)
+    {
+        using var buffer=new MemoryStream();
+        var serializer=new XmlSerializer(typeof(Settings));
+        serializer.Serialize(buffer,settings);
+        buffer.Position=0;
+        var copy=(Settings)serializer.Deserialize(buffer);
+        copy.OnDeserializationComplete();
+        return copy;
+    }
+
+    public static bool ValidName(string name)=>!string.IsNullOrWhiteSpace(name) &&
+        name.IndexOfAny(['\t','\r','\n','"','\\'])<0;
+
+    public static bool Chinese(string preference,string system)=>preference=="zh-Hans" ||
+        (preference!="en" && system.ToLowerInvariant() is "zh-cn" or "zh-hans" or "zh-sg" or "zh-hans-cn" or "zh-hans-sg");
+
+    public static readonly string SystemLanguage=System.Globalization.CultureInfo.CurrentUICulture.Name;
 
     public static void Save(Settings settings,string destination)
     {
@@ -84,8 +108,9 @@ public partial class SettingsService
 
     public static void Apply(Settings settings)
     {
+        if(settings.ConversionPresets.Any(p=>!ValidName(p.FullName)))throw new InvalidDataException("Invalid preset name");
         var rows=settings.ConversionPresets.Select(p=>p.FullName+"\t"+string.Join(",",p.InputTypes));
-        if(settings.CompactMenu)rows=rows.Prepend(CompactHeader(settings).TrimEnd());
+        rows=rows.Prepend(CompactHeader(settings).TrimEnd());
         Commit(path=>Save(settings,path),path=>File.WriteAllLines(path,rows,Encoding.Unicode),!settings.DisplayPresetIcons);
         Helpers.Acceleration=settings.HardwareAccelerationMode;
     }
@@ -98,16 +123,14 @@ public partial class SettingsService
         var xml=XElement.Load(UserFile,LoadOptions.PreserveWhitespace);
         xml.SetElementValue(nameof(Settings.CompactMenu),settings.CompactMenu);
         var old=File.ReadAllText(index,Encoding.Unicode);
-        var rows=old.StartsWith("\tcompact-",StringComparison.Ordinal)?old[(old.IndexOf('\n')+1)..]:old;
+        var rows=old.StartsWith("\tcompact-",StringComparison.Ordinal)||old.StartsWith("\tlang-",StringComparison.Ordinal)?old[(old.IndexOf('\n')+1)..]:old;
         Commit(path=>xml.Save(path,SaveOptions.DisableFormatting),
             path=>File.WriteAllText(path,CompactHeader(settings)+rows,Encoding.Unicode),null);
     }
 
     static string CompactHeader(Settings settings){
-        if(!settings.CompactMenu)return "";
-        bool english=settings.InterfaceLanguage=="en" || (settings.InterfaceLanguage!="zh-Hans" &&
-            System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh");
-        return (english?"\tcompact-en":"\tcompact-zh")+Environment.NewLine;
+        return (settings.CompactMenu?"\tcompact-":"\tlang-")+
+            (Chinese(settings.InterfaceLanguage,SystemLanguage)?"zh":"en")+Environment.NewLine;
     }
 
     public static string Extension(string file)=>Path.GetExtension(file).TrimStart('.').ToLowerInvariant();

@@ -20,7 +20,37 @@ internal static class Worker
                 }catch(Exception){return 1603;}
             case "AddIdentity":
                 exe = @"WindowsPowerShell\v1.0\powershell.exe";
-                options = @"-NoProfile -NonInteractive -WindowStyle Hidden -Command ""$ErrorActionPreference='Stop'; if ((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt '22000') { exit 0 }; $root=(Get-Location).Path; try { if (Test-Path -LiteralPath '.\DeveloperIdentity\AppxManifest.xml') { Add-AppxPackage -Register (Join-Path $root 'DeveloperIdentity\AppxManifest.xml') -ExternalLocation $root } else { Add-AppxPackage -Path (Join-Path $root 'Identity.msix') -ExternalLocation $root } } catch { $_ | Out-String | Set-Content -Encoding UTF8 (Join-Path $env:TEMP 'FileConverter-Registration.log'); exit 1 }""";
+                string subject=Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(ShellIdentity.Publisher));
+                string script=@"$ErrorActionPreference='Stop'
+if ([Environment]::OSVersion.Version.Build -lt 22000 -and [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').CurrentBuildNumber -lt 22000){exit 0}
+$root=(Get-Location).Path.TrimEnd('\')
+try {
+    if(Test-Path -LiteralPath '.\DeveloperIdentity\AppxManifest.xml'){
+        Add-AppxPackage -Register (Join-Path $root 'DeveloperIdentity\AppxManifest.xml') -ExternalLocation $root
+    }else{
+        Add-AppxPackage -Path (Join-Path $root 'Identity.msix') -ExternalLocation $root
+    }
+    $publisher=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + subject + @"'))
+    $manager=[Windows.Management.Deployment.PackageManager,Windows.Management.Deployment,ContentType=WindowsRuntime]::new()
+    $name='weskongxing.FileConverter'
+    $current=$manager.FindPackagesForUser('',$name,$publisher) | Where-Object {
+        $_.Status.VerifyIsOK() -and $_.EffectiveExternalLocation.Path.TrimEnd('\') -eq $root
+    }
+    if(!$current){throw 'Registration not verified'}
+    $dev='CN=weskongxing.FileConverter'
+    if($publisher -ne $dev){
+        foreach($old in $manager.FindPackagesForUser('',$name,$dev)){
+            if($old.EffectiveExternalLocation.Path.TrimEnd('\') -eq (Split-Path $root -Parent)){
+                Remove-AppxPackage -Package $old.Id.FullName
+            }
+        }
+    }
+}catch{
+    $_ | Out-String | Set-Content -Encoding UTF8 (Join-Path $env:TEMP 'FileConverter-Registration.log')
+    exit 1
+}";
+                options="-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand "+
+                    Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
                 break;
             case "RemoveIdentity":
                 exe = @"WindowsPowerShell\v1.0\powershell.exe";
@@ -35,7 +65,7 @@ internal static class Worker
         try
         {
             var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, exe), options) {
-                WorkingDirectory = args[1], UseShellExecute = false, CreateNoWindow = true
+                WorkingDirectory = args[0]=="RemoveIdentity" ? Environment.SystemDirectory : args[1], UseShellExecute = false, CreateNoWindow = true
             };
             using (var child = Process.Start(start))
             {

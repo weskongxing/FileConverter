@@ -141,6 +141,7 @@ namespace FileConverter
 
             set
             {
+                if (value == null) return;
                 for (int index = 0; index < value.Length; index++)
                 {
                     this.ConversionPresets.Add(value[index]);

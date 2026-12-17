@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][ValidateSet('Check','Upload','Publish')][string]$Mode)
+param([Parameter(Mandatory)][ValidateSet('Check','Upload','Resume','Publish')][string]$Mode)
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/StageFiles.ps1"
 . "$PSScriptRoot/DraftPolicy.ps1"
@@ -20,6 +20,10 @@ function Api {
 }
 function Read-Draft([int]$Count){
     $d=Api $endpoint
+    if($Count -eq -1){
+        if($d.assets.Count -gt 3){throw 'Too many draft assets'}
+        $Count=$d.assets.Count
+    }
     Assert-Draft $d $id $sha $v $Count
     if((Api "repos/$repo/git/ref/heads/integration").object.sha -cne $sha){throw 'Branch changed'}
     $tags=Api "repos/$repo/git/matching-refs/tags/v$v"
@@ -32,10 +36,28 @@ if($Mode -eq 'Check'){
     return
 }
 $names=@((Get-StageNames Setup Lite),(Get-StageNames Setup Full),'SHA256SUMS.txt')
-if($Mode -eq 'Upload'){
-    $null=Read-Draft 0
+if($Mode -in 'Upload','Resume'){
+    $existing=if($Mode -eq 'Resume'){Read-Draft -1}else{Read-Draft 0}
+    if($Mode -eq 'Resume'){
+        if($env:RECOVERY_SHA256 -notmatch '^[a-fA-F0-9]{64}$' -or
+           (Get-FileHash dist/SHA256SUMS.txt).Hash -ne $env:RECOVERY_SHA256){throw 'Recovery requires original checksum digest'}
+        $manifest=@(Get-Content dist/SHA256SUMS.txt)
+        if($manifest.Count -ne 2){throw 'Unexpected recovery manifest'}
+        foreach($name in $names[0..1]){
+            if($manifest -cnotcontains ((Get-FileHash "dist/$name").Hash+'  '+$name)){throw 'Local installer changed'}
+            Assert-StageSignature (Get-AuthenticodeSignature "dist/$name") $publisher
+            gh attestation verify "dist/$name" -R $repo --source-digest $sha --source-ref refs/heads/integration --signer-workflow "$repo/.github/workflows/windows.yml"
+            if($LASTEXITCODE){throw 'Recovery provenance mismatch'}
+        }
+        foreach($asset in $existing.assets){
+            if($asset.name -cnotin $names -or $asset.state -ne 'uploaded' -or
+               @($existing.assets.Where({$_.name -ceq $asset.name})).Count -ne 1 -or
+               $asset.digest -ne "sha256:$((Get-FileHash -LiteralPath ('dist/'+$asset.name)).Hash)"){throw 'Existing asset mismatch'}
+        }
+    }
     if(@(Get-ChildItem dist -Force).Count -ne 3){throw 'Unexpected assets'}
     foreach($name in $names){
+        if($existing.assets.name -ccontains $name){continue}
         $file=Get-Item -LiteralPath "dist/$name"
         if(!$file.Length -or $file.LinkType){throw 'Invalid asset'}
         $null=Invoke-WebRequest -Method Post -Uri "https://uploads.github.com/$endpoint/assets?name=$name" -Headers $headers -ContentType 'application/octet-stream' -InFile $file.FullName
@@ -55,7 +77,7 @@ foreach($name in $names){
     if($asset[0].digest -ne "sha256:$hash"){throw 'Remote digest mismatch'}
 }
 $accepted=(Get-FileHash dist/SHA256SUMS.txt).Hash
-if($Mode -eq 'Upload'){
+if($Mode -in 'Upload','Resume'){
     "Draft ready for isolated tests. SHA256SUMS.txt SHA-256 = $accepted"
     return
 }

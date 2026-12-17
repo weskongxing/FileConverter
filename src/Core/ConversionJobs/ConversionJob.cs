@@ -337,23 +337,27 @@ namespace FileConverter.ConversionJobs
                     {
                         lock (PublishLock)
                         {
+                            // Keep handles to the exact files we own until the last rename succeeds.
+                            using var transaction = new OutputTransaction();
                             for (; published < destinations.Length; published++)
                             {
                                 var target = PathHelpers.GenerateUniquePath(destinations[published]);
-                                File.Move(OutputFilePaths[published], target);
+                                transaction.Move(OutputFilePaths[published], target);
                                 OutputFilePaths[published] = target;
                             }
-                            this.OnConversionSucceed();
+                            transaction.Commit();
                         }
                     }
-                    else this.OnConversionSucceed();
+                    this.OnConversionSucceed();
                 }
                 catch (Exception ex)
                 {
-                    this.ConversionFailed(ex.Message);
+                    bool complete = destinations != null && published == destinations.Length;
+                    ConversionFailed((complete ? "Outputs saved; post-processing failed: " : "") + ex.Message);
                     if (destinations != null)
                         for (int i = published; i < destinations.Length; i++)
-                            File.Delete(OutputFilePaths[i]);
+                            try { File.Delete(OutputFilePaths[i]); }
+                            catch (Exception cleanup) { Debug.Log(cleanup.Message); }
                 }
             }
 

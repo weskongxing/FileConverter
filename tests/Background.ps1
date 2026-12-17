@@ -1,11 +1,13 @@
 ﻿param([string]$Exe=(Resolve-Path Installer/bin/appFull/FileConverter.exe).Path)
 $ErrorActionPreference='Stop'
+$child=Join-Path (Split-Path $Exe) 'App/FileConverter.App.exe'
+if(Test-Path $child){$Exe=$child}
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 . "$PSScriptRoot/Tray.ps1"
 $env:FC_TEST_HOME=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("fc-background-"+[Guid]::NewGuid()))).FullName
 $video=Join-Path $env:FC_TEST_HOME 'sample.mkv'
-$ffmpeg=Join-Path (Split-Path $Exe) ffmpeg.exe
+$ffmpeg=Join-Path (Split-Path $Exe) 'ffmpeg.exe'
 & $ffmpeg -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=30 -t 60 -c:v mpeg4 -q:v 6 $video
 if($LASTEXITCODE){throw 'Cannot create fixture'}
 $proc=Start-Process -WindowStyle Hidden -FilePath $Exe -ArgumentList ('--conversion-preset "To Mp4" "'+$video+'"') -PassThru

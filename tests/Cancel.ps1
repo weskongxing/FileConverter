@@ -1,10 +1,12 @@
 ﻿param([string]$Exe=(Resolve-Path Installer/bin/appFull/FileConverter.exe).Path)
 $ErrorActionPreference='Stop'
+$child=Join-Path (Split-Path $Exe) 'App/FileConverter.App.exe'
+if(Test-Path $child){$Exe=$child}
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $env:FC_TEST_HOME=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("fc-cancel-"+[Guid]::NewGuid()))).FullName
 $video=Join-Path $env:FC_TEST_HOME 'large.mkv'
-$ffmpeg=Join-Path (Split-Path $Exe) ffmpeg.exe
+$ffmpeg=Join-Path (Split-Path $Exe) 'ffmpeg.exe'
 function Find-ProgressElement([string]$name){
     $condition=New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty,$name)
     $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$condition)

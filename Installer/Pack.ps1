@@ -7,9 +7,11 @@ try {
  $sdk=(Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1).DirectoryName
  if(!$sdk){throw 'Windows SDK missing'}
  if(!(Test-Path bin/tools/wix.exe)){dotnet tool install wix --version 5.0.2 --tool-path bin/tools;Assert-ToolExit 'WiX'}
- $full="bin\$($PayloadName)Full"
+
  $payload=$PayloadName+$Edition
- $dir="bin\$payload"
+ $root="bin\$payload"
+ $dir="$root\App"
+ $publish="../artifacts/$payload-$([guid]::NewGuid().ToString('N'))"
  $version=([xml](Get-Content Identity/AppxManifest.xml -Raw)).Package.Identity.Version
  $release=([xml](Get-Content "$PSScriptRoot/../version.xml" -Raw)).Version.Latest.Display
  $compiler="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -18,12 +20,28 @@ try {
  if($Stage -in 'Local','Components'){
  if(!$SkipPublish){
     $common=@('publish','../src/App','-c','Release','-r','win-x64','-p:DisableTransitiveFrameworkReferenceDownloads=true','-p:WindowsAppSDKSelfContained=true')
-    dotnet @common --self-contained true -p:PublishTrimmed=false --artifacts-path ../artifacts/packFull -o $full
-    Assert-ToolExit 'Full publish'
-    if($Edition -eq 'Lite'){
-        dotnet @common --self-contained false --artifacts-path ../artifacts/packLite -o $dir
-        Assert-ToolExit 'Lite publish'
+    if(Test-Path $root){throw "Use a clean payload name: $root"}
+    $contained=if($Edition -eq 'Full'){'true'}else{'false'}
+    dotnet @common --self-contained $contained -p:PublishTrimmed=false --artifacts-path "../artifacts/pack$Edition" -o $publish
+    Assert-ToolExit 'Publish'
+    $null=New-Item -ItemType Directory "$dir/Languages" -Force
+    foreach($item in Get-ChildItem $publish -Force){
+        if($item.PSIsContainer -and (Get-ChildItem $item.FullName -File | Where-Object Name -Match '\.(mui|resources\.dll)$')){
+            if($item.Name -in 'en','en-US','zh-CN'){
+                Move-Item -LiteralPath $item.FullName -Destination "$dir/Languages"
+            }
+        }else{Move-Item -LiteralPath $item.FullName -Destination $dir}
     }
+    # Native XAML needs MUI probes adjacent to its DLLs. Keep this pair fixed,
+    # independent of future application translations in Languages.
+    foreach($locale in 'zh-CN','en-US'){
+        $null=New-Item -ItemType Directory "$dir/$locale" -Force
+        foreach($mui in Get-ChildItem "$dir/Languages/$locale/*.mui"){
+            $null=New-Item -ItemType HardLink -Path "$dir/$locale/$($mui.Name)" -Target $mui.FullName
+        }
+    }
+    Move-Item "$dir/FileConverter.exe" "$dir/FileConverter.App.exe"
+    Move-Item "$dir/FileConverter.pri" "$dir/FileConverter.App.pri"
  }
  if(Test-Path "$dir\onnxruntime.dll"){throw 'Stale SDK files. Use a new -PayloadName.'}
  $runtime=(Get-Content "$dir\FileConverter.runtimeconfig.json" -Raw|ConvertFrom-Json).runtimeOptions
@@ -32,41 +50,35 @@ try {
    foreach($file in 'coreclr.dll','hostfxr.dll','System.Private.CoreLib.dll','hostpolicy.dll'){
      if(Test-Path "$dir\$file"){throw "Lite must not contain $file"}
    }
-   # Keep the matching WinRT runtime and API projections from this publish.
-   if((Get-Item "$dir\FileConverter.exe").VersionInfo.FileDescription -ne 'File Converter'){
-     Copy-Item "$dir\FileConverter.exe" "$dir\FileConverter.App.exe" -Force
-   }
-   # WinUI resolves the process resource index by the native executable basename.
-   if(Test-Path "$dir\FileConverter.pri"){
-     Move-Item -LiteralPath "$dir\FileConverter.pri" -Destination "$dir\FileConverter.App.pri" -Force
-   }
-   if(!(Test-Path "$dir\FileConverter.App.pri")){throw 'Missing Lite WinUI resource index'}
-   if(!(Test-Path "$dir\FileConverter.App.exe")){throw 'Missing apphost'}
-   & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/out:$dir\FileConverter.exe" LiteLauncher.cs bin\SetupVersion.cs
-   Assert-ToolExit 'Lite launcher'
  }elseif(!$runtime.includedFrameworks -or !(Test-Path "$dir\coreclr.dll")){throw 'Missing Full runtime'}
+ foreach($file in 'FileConverter.App.exe','FileConverter.App.pri','Languages/en/Core.resources.dll','Languages/zh-CN/Core.resources.dll','Languages/en-US/Microsoft.ui.xaml.dll.mui','Languages/zh-CN/Microsoft.ui.xaml.dll.mui'){
+    if(!(Test-Path "$dir/$file")){throw "Missing $file"}
+ }
+ & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/out:$root\FileConverter.exe" "/define:$Edition" LiteLauncher.cs bin\SetupVersion.cs
+ Assert-ToolExit 'Launcher'
  $vs=& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
  $crt=Get-ChildItem "$vs/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
  if(!$crt){throw 'Missing Visual C++ x64 redistributable files'}
  foreach($dll in 'vcruntime140.dll','vcruntime140_1.dll','msvcp140.dll'){
-    Copy-Item (Join-Path $crt.DirectoryName $dll) bin/$payload -Force
+    Copy-Item (Join-Path $crt.DirectoryName $dll) $dir -Force
  }
  & ../src/Shell/build.cmd
  Assert-ToolExit 'Shell'
- Copy-Item ../src/Shell/bin/FileConverterShell.dll,../LICENSE.md bin/$payload -Force
- [xml]$xml=Get-Content bin/$payload/Settings.default.xml -Raw
- $xml.Settings.ConversionPreset|ForEach-Object {$_.Name+"`t"+($_.InputTypes -join ",")}|Set-Content bin/$payload/default.tsv -Encoding Unicode
- & "$sdk/makeappx.exe" pack /d Identity /p bin/$payload/Identity.msix /nv /o
+ Copy-Item ../src/Shell/bin/FileConverterShell.dll $dir -Force
+ Copy-Item ../LICENSE.md $root -Force
+ [xml]$xml=Get-Content $dir/Settings.default.xml -Raw
+ $xml.Settings.ConversionPreset|ForEach-Object {$_.Name+"`t"+($_.InputTypes -join ",")}|Set-Content $dir/default.tsv -Encoding Unicode
+ & "$sdk/makeappx.exe" pack /d Identity /p $dir/Identity.msix /nv /o
  Assert-ToolExit 'MakeAppx'
- $files=@("bin/$payload/FileConverter.exe","bin/$payload/FileConverterShell.dll","bin/$payload/Identity.msix")
- if($Edition -eq 'Lite'){$files+="$dir\FileConverter.App.exe"}
+ $files=@("$root/FileConverter.exe","$dir/FileConverterShell.dll","$dir/Identity.msix")
+ $files+="$dir\FileConverter.App.exe"
  if($Stage -eq 'Local'){
  if($SigningThumbprint){
-   if(Test-Path bin/$payload/DeveloperIdentity){throw 'Use a clean publish directory for production signing'}
+   if(Test-Path $dir/DeveloperIdentity){throw 'Use a clean publish directory for production signing'}
    $sign=@('/sha1' ,$SigningThumbprint)
  }else{
-   $null=New-Item -ItemType Directory -Force bin/$payload/DeveloperIdentity
-   Copy-Item Identity/AppxManifest.xml,Identity/Logo.png bin/$payload/DeveloperIdentity -Force
+   $null=New-Item -ItemType Directory -Force $dir/DeveloperIdentity
+   Copy-Item Identity/AppxManifest.xml,Identity/Logo.png $dir/DeveloperIdentity -Force
    $key=[Security.Cryptography.RSA]::Create(3072)
    $req=[Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=weskongxing.FileConverter',$key,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
    $oids=[Security.Cryptography.OidCollection]::new()
@@ -93,7 +105,7 @@ try {
  }
  if($Stage -eq 'Msi' -and (Test-Path "$dir/DeveloperIdentity")){throw 'Development payload cannot be staged'}
  if($Stage -ne 'Setup'){
- $appPri=if($Edition -eq "Lite"){"FileConverter.App.pri"}else{"FileConverter.pri"}
+ $appPri="FileConverter.App.pri"
  & ./bin/tools/wix.exe build Product.wxs -d "PayloadName=$payload" -d "Edition=$Edition" -d "AppPri=$appPri" -arch x64 -intermediateFolder bin/obj$Edition -o bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI'
  if($Stage -eq 'Msi'){
@@ -104,7 +116,7 @@ try {
  & "$sdk/signtool.exe" sign /fd SHA256 @sign bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI signing'
  }
- $fileCount=@(Get-ChildItem $dir -Recurse -File -Exclude *.pdb).Count
+ $fileCount=@(Get-ChildItem $root -Recurse -File -Exclude *.pdb).Count
  Set-Content "bin\Count$Edition.cs" "internal static class Payload { internal const int Files=$fileCount; }" -Encoding ASCII
  $setup="bin\FileConverter-$release-$Edition-Setup-x64.exe"
  & $compiler /nologo /target:winexe /platform:x64 /optimize+ /win32icon:..\src\App\App.ico "/resource:bin\FileConverter-$Edition-x64.msi,FileConverter.msi" "/out:$setup" "/define:$Edition" /resource:..\src\App\Logo.svg,Logo.svg /resource:..\src\App\App.ico,App.ico Setup.cs LogoArt.cs "bin\Count$Edition.cs" bin\SetupVersion.cs

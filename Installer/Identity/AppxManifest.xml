@@ -13,7 +13,7 @@
  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0"/></Dependencies>
  <Capabilities><rescap:Capability Name="runFullTrust"/><rescap:Capability Name="unvirtualizedResources"/></Capabilities>
  <Applications>
-  <Application Id="FileConverter" Executable="FileConverter.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+  <Application Id="FileConverter" Executable="FileConverter.App.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
    <uap:VisualElements AppListEntry="none" DisplayName="File Converter" Description="File Converter" BackgroundColor="transparent" Square150x150Logo="Logo.png" Square44x44Logo="Logo.png"/>
    <Extensions>
     <com:Extension Category="windows.comServer"><com:ComServer><com:SurrogateServer DisplayName="File Converter"><com:Class Id="49C80154-91CB-4235-89B3-3961765A77AB" Path="FileConverterShell.dll" ThreadingModel="STA"/></com:SurrogateServer></com:ComServer></com:Extension>

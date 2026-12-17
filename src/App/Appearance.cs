@@ -18,7 +18,9 @@ public sealed partial class App
         "等待中"=>"Queued","准备中"=>"Preparing","转换中"=>"Converting","完成"=>"Done","已取消"=>"Canceled",
         _=>value.Replace("失败 · ","Failed · ")};
     void SetLanguage(){
-        English=cfg.InterfaceLanguage=="en" || (cfg.InterfaceLanguage!="zh-Hans" && CultureInfo.CurrentUICulture.TwoLetterISOLanguageName!="zh");
+        English=!SettingsService.Chinese(cfg.InterfaceLanguage,SettingsService.SystemLanguage);
+        var culture=CultureInfo.GetCultureInfo(English?"en-US":"zh-CN");
+        CultureInfo.DefaultThreadCurrentUICulture=CultureInfo.CurrentUICulture=culture;
     }
 
     static Color AccentColor(string hex){
@@ -127,7 +129,7 @@ public sealed partial class App
 
     bool refreshSettings;
     void RefreshAppearance(){
-        SettingsService.Apply(cfg);
+        Persist();
         var previous=English;
         SetLanguage();
         PaintWindow(main);PaintWindow(monitor);

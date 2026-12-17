@@ -6,12 +6,12 @@ $env:FC_TEST_HOME=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("fc-comp
 . "$PSScriptRoot/Tray.ps1"
 $source=Join-Path $env:FC_TEST_HOME '菜单 sample.png'
 Copy-Item Installer/Identity/Logo.png $source
-$shell=Join-Path (Split-Path $Exe) 'FileConverterShell.dll'
+$shell=Join-Path (Split-Path $Exe) 'App/FileConverterShell.dll'
 & "$PSScriptRoot/Shell.cmd" build
 if($LASTEXITCODE){throw 'Shell test compilation failed'}
 $proc=Start-Process -WindowStyle Hidden -FilePath $Exe -ArgumentList '--settings' -PassThru
 try{
-    $child=Join-Path (Split-Path $Exe) 'FileConverter.App.exe'
+    $child=Join-Path (Split-Path $Exe) 'App\FileConverter.App.exe'
     if((Test-Path $child) -and $Exe -ne $child){
         if(!$proc.WaitForExit(15000) -or $proc.ExitCode){throw 'Lite launcher failed'}
         $started=$proc.StartTime

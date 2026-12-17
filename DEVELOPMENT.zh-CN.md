@@ -41,11 +41,15 @@ foreach ($edition in 'Full','Lite') {
 
 | 路径或模式 | 用途 |
 |---|---|
-| Installer/bin/appFull、appLite | 运行目录。Lite 的 FileConverter.exe 检查系统运行时并启动 FileConverter.App.exe，Full 自带运行时 |
+| Installer/bin/appFull、appLite | 运行目录。两版均从根启动器进入 App/FileConverter.App.exe，Lite 检查系统运行时，Full 自带运行时 |
 | Installer/bin/Components、Msi、Setup | 分阶段交付目录，分别含 Full 和 Lite。各阶段之间的签名仅由正式工作流执行 |
 | Installer/bin/signed-* | SignPath 返回的文件，VerifyStage.ps1 校验后复制到下一阶段输入 |
 | dist | 生产工作流最终附件。普通检查不生成受信任发行包 |
 | Pack.ps1 默认 Local | 使用临时开发证书。旧版手工构建说明仅供开发测试 |
+
+### 发布目录与语言
+
+每次新构建使用干净的输出目录或指定不同的 `-PayloadName`，三个阶段使用同一名称。对默认目录运行 `./tests/Layout.ps1`，自定义名称传 `-Base Installer/bin/app-数字`。两版入口相同，实际窗口进程在 App 子目录，扩展外部位置也为 App。Core 卫星程序集通过 LanguageResources.cs 从 Languages 加载。保留源项目所有翻译，仅筛选发布产物。WinUI 的原生 MUI 必须能在 XAML 模块旁按区域名查找。构建树为中英文创建固定硬链接，MSI 解包后可能成为独立文件。新增应用翻译无需再扩展这两个原生路径。不要裁剪或拆分 WinUI PRI 索引。
 
 ## 按现象找代码
 
@@ -78,7 +82,7 @@ if ($LASTEXITCODE) { throw 'Compact menu failed' }
 ```
 
 3. 专项用例见 tests/Pages.ps1（页面）、TrayMenu.ps1（间距）、Background.ps1（后台）、Cancel.ps1（大文件，需额外磁盘空间）、SetupRecovery.ps1（模拟 1618 与取消）。参数以各脚本 param 声明为准，运行前确认测试实例已退出。
-4. 仅在隔离 Windows 11 环境验证安装、升级和卸载。先做虚拟机快照。tests/Install.ps1 需要干净账户，勿绕过已有安装检测。装好扩展后，用 tests/ShellLifetime.ps1 验证进程身份和 COM 激活，Lite 传 FileConverter.App.exe。tests/Focus.ps1 传 FileConverter.exe 并加 `-Cycles 6 -RequireRegisteredMenu`，会移动鼠标并右键测试文件。未要求真实菜单时探针 10 也可能放行。
+4. 仅在隔离 Windows 11 环境验证安装、升级和卸载。先做虚拟机快照。tests/Install.ps1 需要干净账户，勿绕过已有安装检测。装好扩展后，用 tests/ShellLifetime.ps1 验证进程身份和 COM 激活，两版均传根目录 FileConverter.exe。tests/Focus.ps1 传 FileConverter.exe 并加 `-Cycles 6 -RequireRegisteredMenu`，会移动鼠标并右键测试文件。未要求真实菜单时探针 10 也可能放行。
 
 ## 已知回归的判断依据
 

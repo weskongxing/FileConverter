@@ -2,7 +2,7 @@ function Get-StageNames($Stage,$Edition) {
     switch($Stage){
         'Components' {
             'FileConverter.exe','FileConverterShell.dll','Identity.msix','FileConverter.dll','Core.dll',"Worker-$Edition.exe"
-            if($Edition -eq 'Lite'){'FileConverter.App.exe'}
+            'FileConverter.App.exe'
         }
         'Msi' {"FileConverter-$Edition-x64.msi"}
         'Setup' {

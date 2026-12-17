@@ -23,7 +23,7 @@
      <Shortcut Id="Launch" Directory="ProgramMenuFolder" Name="File Converter" WorkingDirectory="INSTALLFOLDER" Advertise="no"/>
     </File>
     <RegistryValue Root="HKMU" Key="Software\weskongxing\FileConverter" Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
-    <RegistryValue Root="HKMU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Type="string" Value="[INSTALLFOLDER]FileConverterShell.dll"/>
+    <RegistryValue Root="HKMU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Type="string" Value="[INSTALLFOLDER]App\FileConverterShell.dll"/>
     <RegistryValue Root="HKMU" Key="Software\Classes\CLSID\{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}\InprocServer32" Name="ThreadingModel" Type="string" Value="Apartment"/>
     <RegistryValue Root="HKMU" Key="Software\Classes\*\shellex\ContextMenuHandlers\Weskongxing.FileConverter" Type="string" Value="{B2334A3F-0758-4ADA-BA84-6C0211EB27C4}"/>
    </Component>
@@ -36,22 +36,22 @@
   <CustomAction Id="CheckFiles" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check" ExeCommand="CheckCancel [FC_CANCEL]"/>
   <CustomAction Id="CheckCompression" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check" ExeCommand="CheckCancel [FC_CANCEL]"/>
   <CustomAction Id="CheckCommit" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check" ExeCommand="CheckCancel [FC_CANCEL]"/>
-  <CustomAction Id="UndoIdentity" BinaryRef="Worker" Execute="rollback" Impersonate="yes" Return="ignore"
-    ExeCommand="RemoveIdentity &quot;[INSTALLFOLDER].&quot;"/>
-  <CustomAction Id="AddIdentity" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="ignore"
-    ExeCommand="AddIdentity &quot;[INSTALLFOLDER].&quot;"/>
-  <CustomAction Id="RemoveIdentity" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check"
-    ExeCommand="RemoveIdentity &quot;[INSTALLFOLDER].&quot;"/>
+
+  <!-- Register only on commit, after the last cancellable operation. -->
+  <CustomAction Id="AddIdentity" BinaryRef="Worker" Execute="commit" Impersonate="yes" Return="ignore"
+    ExeCommand="AddIdentity &quot;[INSTALLFOLDER]App\.&quot;"/>
+  <CustomAction Id="RemoveIdentity" BinaryRef="Worker" Execute="commit" Impersonate="yes" Return="check"
+    ExeCommand="RemoveIdentity &quot;[INSTALLFOLDER]App\.&quot;"/>
   <!-- Optional per-file WOF compression, limited to large read-only application binaries. -->
   <CustomAction Id="CompactBinaries" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="ignore"
-    ExeCommand="CompactBinaries &quot;[INSTALLFOLDER].&quot;"/>
+    ExeCommand="CompactBinaries &quot;[INSTALLFOLDER]App\.&quot;"/>
   <InstallExecuteSequence>
    <Custom Action="CheckFiles" After="InstallFiles" Condition="FC_CANCEL AND NOT REMOVE"/>
    <Custom Action="CompactBinaries" After="CheckFiles" Condition="NOT REMOVE AND NOT Installed"/>
    <Custom Action="CheckCompression" After="CompactBinaries" Condition="FC_CANCEL AND NOT REMOVE"/>
-   <Custom Action="UndoIdentity" After="CheckCompression" Condition="NOT REMOVE AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT FC_CLASSIC_ONLY AND NOT FC_SWITCH"/>
-   <Custom Action="CheckCommit" Before="InstallFinalize" Condition="FC_CANCEL AND NOT REMOVE"/>
-   <Custom Action="AddIdentity" After="UndoIdentity" Condition="NOT REMOVE AND NOT FC_CLASSIC_ONLY"/>
+
+   <Custom Action="CheckCommit" After="CheckCompression" Condition="FC_CANCEL AND NOT REMOVE"/>
+   <Custom Action="AddIdentity" After="CheckCommit" Condition="NOT REMOVE AND NOT FC_CLASSIC_ONLY"/>
    <Custom Action="RemoveIdentity" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE"/>
   </InstallExecuteSequence>
  </Package>

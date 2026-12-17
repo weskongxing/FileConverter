@@ -33,7 +33,7 @@ static fs::path home(){
     fs::path path(dir);CoTaskMemFree(dir);
     return path/L"weskongxing"/L"FileConverter";
 }
-struct Entry{wstring name;bool enabled;bool importFiles=false;};
+struct Entry{wstring name;bool enabled;bool importFiles=false;bool english=false;};
 static vector<wstring> paths(IShellItemArray* items){
     vector<wstring> files;
     DWORD n=0;
@@ -76,10 +76,12 @@ static vector<Entry> options(const vector<wstring>& files){
     vector<Entry> result;
     wistringstream input(data.substr(data[0]==0xfeff?1:0));wstring line;
     wstring more;
+    bool english=GetUserDefaultUILanguage()!=0x0804;
     while(getline(input,line)){
         if(!line.empty()&&line.back()==L'\r')line.pop_back();
+        if(line==L"\tlang-en" || line==L"\tlang-zh"){english=line==L"\tlang-en";continue;}
         if(line==L"\tcompact-zh" || line==L"\tcompact-en"){
-            more=line==L"\tcompact-en"?L"More":L"更多";
+            english=line==L"\tcompact-en";more=english?L"More":L"更多";
             continue;
         }
         auto sep=line.find(L'\t');
@@ -90,18 +92,19 @@ static vector<Entry> options(const vector<wstring>& files){
         int hits=0;
         for(auto& ext:types)if(list.find(L","+ext+L",")!=wstring::npos)hits++;
         if(hits && !more.empty() && result.size()==12){
-            result.push_back({L"",true});
+            result.push_back({L"",true,false,english});
             result.push_back({more,true,true});
             return result;
         }
         if(hits)result.push_back({name,hits==(int)types.size()});
     }
-    if(!result.empty())result.push_back({L"",true});
+    if(!result.empty())result.push_back({L"",true,false,english});
     return result;
 }
 static HRESULT launch(const Entry& entry,const vector<wstring>& files){
     const auto& name=entry.name;
-    auto exe=folder()/L"FileConverter.exe";
+    auto exe=folder().parent_path()/L"FileConverter.exe";
+    fs::path request;
     wstring cmd=L"\""+exe.wstring()+L"\" ";
     if(name.empty())cmd+=L"--presets";
     else {
@@ -115,15 +118,16 @@ static HRESULT launch(const Entry& entry,const vector<wstring>& files){
             GUID g{};wchar_t id[40];if(FAILED(CoCreateGuid(&g)))return E_FAIL;
             StringFromGUID2(g,id,40);
             auto file=tmp/(wstring(id)+L".txt");
+            request=file;
             ofstream out(file,ios::binary);
             wchar_t bom=0xfeff;out.write((char*)&bom,2);
             for(auto& path:files){out.write((char*)path.data(),path.size()*2);out.write((char*)L"\n",2);}
-            out.close();if(!out)return E_FAIL;
+            out.close();if(!out){DeleteFileW(file.c_str());return E_FAIL;}
             cmd=prefix+L" --input-files \""+file.wstring()+L"\"";
         }
     }
     STARTUPINFOW si{sizeof(si)};PROCESS_INFORMATION pi{};
-    if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,folder().c_str(),&si,&pi))return HRESULT_FROM_WIN32(GetLastError());
+    if(!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,folder().c_str(),&si,&pi)){auto error=GetLastError();if(!request.empty())DeleteFileW(request.c_str());return HRESULT_FROM_WIN32(error);}
     CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return S_OK;
 }
 struct Enumerator final:RuntimeClass<Classic,IEnumExplorerCommand>{
@@ -142,13 +146,13 @@ struct Enumerator final:RuntimeClass<Classic,IEnumExplorerCommand>{
 struct Command final:RuntimeClass<Classic,IExplorerCommand>{
     bool root=true;Entry entry{L"",true};vector<Entry> menu;mutex menuLock;
     HRESULT STDMETHODCALLTYPE GetTitle(IShellItemArray*,PWSTR* out)override{
-        wstring label=root?L"File Converter":entry.name.empty()?L"配置转换预设…":entry.name;
+        wstring label=root?L"File Converter":entry.name.empty()?(entry.english?L"Configure presets…":L"配置转换预设…"):entry.name;
         for(size_t p=0;(p=label.find(L'/',p))!=wstring::npos;p+=3)label.replace(p,1,L" › ");
         return SHStrDupW(label.c_str(),out);
     }
     HRESULT STDMETHODCALLTYPE GetIcon(IShellItemArray*,PWSTR* out)override{
         if(!root&&GetFileAttributesW((home()/L"hide-icons").c_str())!=INVALID_FILE_ATTRIBUTES){*out=nullptr;return E_NOTIMPL;}
-        return SHStrDupW(((folder()/L"FileConverter.exe").wstring()+L",0").c_str(),out);
+        return SHStrDupW(((folder().parent_path()/L"FileConverter.exe").wstring()+L",0").c_str(),out);
     }
     HRESULT STDMETHODCALLTYPE GetToolTip(IShellItemArray*,PWSTR* out)override{*out=nullptr;return E_NOTIMPL;}
     HRESULT STDMETHODCALLTYPE GetCanonicalName(GUID* g)override{*g=root?modern:GUID_NULL;return S_OK;}
@@ -188,7 +192,7 @@ struct Legacy final:RuntimeClass<Classic,IShellExtInit,IContextMenu>{
                 if(!sub){sub=CreatePopupMenu();AppendMenuW(target,MF_POPUP,(UINT_PTR)sub,e.name.substr(start,slash-start).c_str());}
                 target=sub;start=slash+1;
             }
-            AppendMenuW(target,MF_STRING|(e.enabled?0:MF_GRAYED),first+count++,e.name.empty()?L"配置转换预设…":e.name.substr(start).c_str());
+            AppendMenuW(target,MF_STRING|(e.enabled?0:MF_GRAYED),first+count++,e.name.empty()?(e.english?L"Configure presets…":L"配置转换预设…"):e.name.substr(start).c_str());
         }
         InsertMenuW(parent,index,MF_BYPOSITION|MF_POPUP,(UINT_PTR)top,L"File Converter");
         return MAKE_HRESULT(SEVERITY_SUCCESS,0,count);

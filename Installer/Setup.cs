@@ -1,5 +1,6 @@
 ﻿// Single-file x64 bootstrapper using the Windows inbox .NET Framework.
 using System;
+using System.Globalization;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -78,7 +79,7 @@ internal static class Setup
     }
 
     // Windows Installer handles related products in the same context transactionally.
-    static int RemoveOtherScope(bool machine,string log)
+    static int RemoveOtherScope(bool machine,string log,bool probe=false)
     {
         const string upgrade="{A04C7C13-7DA9-4F81-9FDE-E1F77281DFA4}";
         var code=new System.Text.StringBuilder(39);
@@ -91,6 +92,7 @@ internal static class Setup
             if(status==1605)continue;
             if(status!=0)return status;
             if(new Version(version.ToString())>Assembly.GetExecutingAssembly().GetName().Version)return 1638;
+            if(probe)return 0;
             return Execute("/x "+code+" UPGRADINGPRODUCTCODE=1 MSIRESTARTMANAGERCONTROL=Disable /qn /norestart /L*v! \""+log+"\"",!machine);
         }
     }
@@ -244,7 +246,12 @@ internal static class Setup
 
             if (classic && !uninstall) options += " FC_CLASSIC_ONLY=1";
             bool switching=!uninstall && Existing(!machine)!=null;
-            if(switching)options+=" FC_SWITCH=1";
+            if(switching){
+                if(string.Equals(Normalize(Existing(!machine)),Normalize(directory),StringComparison.OrdinalIgnoreCase))return 1638;
+                int check=RemoveOtherScope(machine,null,true);
+                if(check!=0)return check;
+                options+=" FC_SWITCH=1";
+            }
             if(!uninstall && window!=null){
                 if(window.Cancelled)return 1602;
                 options+=" FC_CANCEL="+window.CancelId;
@@ -269,9 +276,16 @@ internal static class Setup
             if(result!=0 && result!=3010)return window!=null && window.Cancelled && result==1603?1602:result;
             // Keep the previous scope intact until the replacement transaction commits.
             if(switching){
-                int removed=Retry(InstallerBusy,()=>RemoveOtherScope(machine,stem+"-previous.log"),
+                string previous=stem+"-previous.log";
+                int removed;
+                try{removed=Retry(InstallerBusy,()=>RemoveOtherScope(machine,previous),
                     delegate(int ms){System.Threading.Thread.Sleep(ms);return false;},delegate {});
-                if(removed!=0)return removed;
+                }catch(Exception){removed=1603;}
+                if(removed==3010)return 3010;
+                if(removed!=0 && removed!=1605){
+                    if(window!=null)window.CleanupIncomplete(removed,previous,result==3010);
+                    return 1603;
+                }
             }
             return result;
         }
@@ -314,7 +328,7 @@ internal sealed class Wizard : Form
         UpdatePage(L("正在取消安装","Canceling setup"),L("正在等待当前步骤结束并回退更改，请稍候。","Waiting for the current operation and rolling back changes."));
     }
     readonly bool classic, uninstall;
-    readonly bool zh = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+    readonly bool zh = (CultureInfo.CurrentUICulture.Name=="zh-CN" || CultureInfo.CurrentUICulture.Name=="zh-SG" || CultureInfo.CurrentUICulture.Name=="zh-Hans");
     readonly Button primary = new SetupButton(), secondary = new SetupButton();
     readonly RadioButton user = new Option(), global = new Option(), custom = new Option();
     readonly TextBox path = new TextBox();
@@ -430,6 +444,12 @@ internal sealed class Wizard : Form
     string heading, detail;
     bool busy, finished, waiting;
     internal bool Repair;
+    internal void CleanupIncomplete(int code,string log,bool reboot){
+        if(File.Exists(log))Log=log;
+        Failure=L("新版已安装，旧版清理失败。请重试并选择刚才的安装范围。",
+            "New version installed. Retry setup with the same scope to remove the previous installation.")+
+            " ("+code+")"+(reboot?L(" 请重启 Windows。"," Restart Windows."):"");
+    }
     internal bool WaitCancel(int milliseconds){return cancellation.WaitOne(milliseconds);}
     internal void Waiting(){
         BeginInvoke((Action)delegate {
@@ -521,7 +541,7 @@ internal sealed class Wizard : Form
             choices.Controls.AddRange(new Control[]{user,global,custom,label,path,browse});
             Controls.Add(choices);
         }
-        if(!remove && Setup.Existing(machine)!=null && Setup.SameVersion(machine,Edition)){
+        if(!remove && Setup.Existing(!machine)==null && Setup.Existing(machine)!=null && Setup.SameVersion(machine,Edition)){
             Repair=true;
             choices.Visible=false;
             primary.Text=L("修复安装","Repair");

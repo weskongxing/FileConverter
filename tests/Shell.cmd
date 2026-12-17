@@ -9,4 +9,4 @@ if errorlevel 1 exit /b 1
 cd ..
 if "%~1"=="build" exit /b 0
 set "FC_TEST_HOME=%TEMP%\fc-shell-%RANDOM%-%RANDOM%"
-tests\bin\ShellTest.exe "%CD%\Installer\bin\appFull\FileConverterShell.dll" "%CD%\Installer\Identity\Logo.png"
+tests\bin\ShellTest.exe "%CD%\Installer\bin\appFull\App\FileConverterShell.dll" "%CD%\Installer\Identity\Logo.png"

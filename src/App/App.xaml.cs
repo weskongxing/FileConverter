@@ -25,7 +25,23 @@ public sealed partial class App : Application
 {
     static string DisplayVersion=>System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(App).Assembly.Location).ProductVersion;
     readonly SettingsService service=new();
-    Settings cfg;
+    Settings cfg, saved;
+    bool readOnly;
+    void Persist(bool compactOnly=false){
+        try{
+            if(readOnly)throw new IOException(L("配置受保护，无法保存。","Settings are protected and cannot be overwritten."));
+            var snapshot=Snapshot(compactOnly?saved:cfg);
+            if(compactOnly){
+                snapshot.CompactMenu=cfg.CompactMenu;
+                ApplyCompact(snapshot);
+            }else Apply(cfg);
+            saved=snapshot;
+        }catch{
+            cfg=Snapshot(saved);
+            if(main!=null)main.DispatcherQueue.TryEnqueue(()=>Render(nav?.SelectedItem is NavigationViewItem {Tag:int i}?i:3));
+            throw;
+        }
+    }
     TaskCenter center;
     Mutex singleton;
     readonly string channel="Weskongxing.FileConverter."+System.Diagnostics.Process.GetCurrentProcess().SessionId+
@@ -33,6 +49,7 @@ public sealed partial class App : Application
     readonly List<string> inputs=new();
     readonly List<Batch> batches=new();
     readonly HashSet<Guid> seen=new();
+    readonly Queue<Guid> recent=new();
     readonly List<Action> refresh=new();
     StackPanel page=Column(18);
     readonly Border pageHost=new(), settingsHost=new(){Visibility=Visibility.Collapsed};
@@ -47,7 +64,7 @@ public sealed partial class App : Application
     DateTime? doneAt;
     string error;
     record Request(Guid Id,string Preset,string[] Files,bool Settings,bool Version,bool Presets=false);
-    record Batch(string Title,Work[] Items);
+    record Batch(string Title,Work[] Items, Guid? RequestId=null);
     public App(){
         InitializeComponent();
         UnhandledException+=(_,e)=>LogFailure("XAML",e.Exception);
@@ -61,6 +78,20 @@ public sealed partial class App : Application
         }catch(Exception){ /* Error reporting must not raise a second exception. */ }
     }
     bool Running=>batches.Any(b=>b.Items.Any(w=>!w.Finished));
+
+    static void TryRemoveRequest(string path){
+        try{File.Delete(path);}catch(Exception ex){LogFailure("Request cleanup",ex);}
+    }
+    static void ExpireRequests(){
+        try{
+            var folder=new DirectoryInfo(Path.Combine(Home,"Requests"));
+            if(!folder.Exists || folder.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint))return;
+            foreach(var file in folder.EnumerateFiles("*.txt"))
+                if(file.LastWriteTimeUtc<DateTime.UtcNow.AddDays(-1) && file.Extension==".txt" &&
+                   Guid.TryParseExact(Path.GetFileNameWithoutExtension(file.Name),"B",out _) &&
+                   !file.Attributes.HasFlag(System.IO.FileAttributes.ReparsePoint))TryRemoveRequest(file.FullName);
+        }catch(Exception ex){LogFailure("Request cleanup",ex);}
+    }
 
     static Request ReadRequest()
     {
@@ -79,7 +110,7 @@ public sealed partial class App : Application
                     files.AddRange(File.ReadAllLines(list));
                     if (Path.GetDirectoryName(list)==Path.Combine(Home,"Requests") &&
                         Guid.TryParseExact(Path.GetFileNameWithoutExtension(list),"B",out _) && Path.GetExtension(list)==".txt")
-                        File.Delete(list);
+                        TryRemoveRequest(list);
                     break;
                 default:if(!args[i].StartsWith("--"))files.Add(args[i]);break;
             }
@@ -125,24 +156,41 @@ public sealed partial class App : Application
         {
             try
             {
-                using var pipe=new NamedPipeClientStream(".",channel,PipeDirection.InOut,PipeOptions.CurrentUserOnly);
-                await pipe.ConnectAsync(12000);
+                using var pipe=new NamedPipeClientStream(".",channel,PipeDirection.InOut,PipeOptions.CurrentUserOnly|PipeOptions.Asynchronous);
+                using var timeout=new CancellationTokenSource(20000);
+                await pipe.ConnectAsync(12000,timeout.Token);
                 var bytes=JsonSerializer.SerializeToUtf8Bytes(req);
-                await pipe.WriteAsync(bytes);await pipe.WriteAsync(new byte[]{10});
-                if(pipe.ReadByte()!=1)throw new IOException(L("主实例未确认接收。","The main instance did not confirm receipt."));
+                await pipe.WriteAsync(bytes,timeout.Token);await pipe.WriteAsync(new byte[]{10},timeout.Token);
+                var reply=new byte[1];
+                if(await pipe.ReadAsync(reply,timeout.Token)!=1 || reply[0]!=1)throw new IOException(L("主实例未确认接收。","The main instance did not confirm receipt."));
                 Exit();return;
             }
+            catch(OperationCanceledException){error=L("请求状态未知，请先检查任务列表。","Request status unknown. Check the queue before retrying.");ShowError();return;}
             catch(Exception e){error=e.Message;ShowError();return;}
         }
         try{
-            cfg=service.Read(File.Exists(UserFile)?UserFile:Defaults);
+            try{cfg=service.Read(UserFile);}
+            catch(FileNotFoundException){cfg=service.Read(Defaults);}
+            catch(DirectoryNotFoundException){cfg=service.Read(Defaults);}
             FileConverter.Helpers.Acceleration=cfg.HardwareAccelerationMode;
             Apply(cfg);
         }catch(Exception e){
             LogFailure("Settings",e);
             error=e.Message;
-            cfg??=service.Read(Defaults);
+            if(cfg==null){
+                readOnly=true;
+                if(e is System.Xml.XmlException or InvalidOperationException or FormatException && File.Exists(UserFile)){
+                    try{
+                        File.Copy(UserFile,UserFile+"."+Guid.NewGuid().ToString("N")+".bak");
+                        readOnly=false;
+                    }catch(Exception backup){LogFailure("Settings backup",backup);}
+                }
+                cfg=service.Read(Defaults);
+                if(!readOnly)try{Apply(cfg);}catch(Exception retry){LogFailure("Settings recovery",retry);}
+            }
         }
+        saved=Snapshot(cfg);
+        _=Task.Run(ExpireRequests);
         LoadHistory();
         SetLanguage();
         center=new(cfg.MaximumNumberOfSimultaneousConversions);
@@ -163,9 +211,9 @@ public sealed partial class App : Application
                 using var reader=new StreamReader(pipe);
                 var r=JsonSerializer.Deserialize<Request>(await reader.ReadLineAsync(deadline.Token));
                 var ack=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                if(!ui.TryEnqueue(()=>{try{Handle(r);ack.TrySetResult(true);}catch(Exception ex){ack.TrySetException(ex);}}))return;
-                await ack.Task;
-                pipe.WriteByte(1);
+                if(!ui.TryEnqueue(()=>{try{if(!deadline.IsCancellationRequested)Handle(r);ack.TrySetResult(true);}catch(Exception ex){ack.TrySetException(ex);}}))return;
+                await ack.Task.WaitAsync(deadline.Token);
+                await pipe.WriteAsync(new byte[]{1},deadline.Token);
             }
             catch(Exception ex){FileConverter.Diagnostics.Debug.Log(ex.Message);await Task.Delay(150).ConfigureAwait(false);}
         }
@@ -174,6 +222,9 @@ public sealed partial class App : Application
     void Handle(Request r)
     {
         if(!seen.Add(r.Id))return;
+        if(batches.Any(b=>b.RequestId==r.Id && b.Items.Any(w=>!w.Finished))){seen.Remove(r.Id);return;}
+        recent.Enqueue(r.Id);
+        if(recent.Count>4096)seen.Remove(recent.Dequeue());
         if(r.Preset==null && r.Files.Length==0 && !r.Presets && !r.Settings && !r.Version && main!=null){
             main.AppWindow.Show();main.Activate();return;
         }
@@ -181,7 +232,7 @@ public sealed partial class App : Application
         {
             var p=cfg.GetPresetFromName(r.Preset);
             if(p!=null && r.Files.Length>0 && r.Files.All(f=>File.Exists(f)&&p.InputTypes.Contains(Extension(f))))
-            { Submit(p,r.Files);return; }
+            { Submit(p,r.Files,r.Id);return; }
             error=L("预设与文件不匹配，或文件不存在。","The preset is incompatible or the file is missing.");
         }
         inputs.AddRange(r.Files.Where(File.Exists));

@@ -68,7 +68,7 @@ public sealed partial class App
         if(OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)){
             var installed=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\weskongxing\FileConverter","InstallPath",null) as string
                 ?? Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\Software\weskongxing\FileConverter","InstallPath",null) as string;
-            if(string.Equals(installed?.TrimEnd('\\'),AppContext.BaseDirectory.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)){
+            if(string.Equals(installed?.TrimEnd('\\'),System.IO.Directory.GetParent(AppContext.BaseDirectory.TrimEnd('\\')).FullName,StringComparison.OrdinalIgnoreCase)){
                 if(Identity.Registered()==false){
                     var note=new InfoBar{IsOpen=true,Severity=InfoBarSeverity.Warning,
                         Title=L("现代右键菜单未注册，经典菜单仍可使用。","Modern menu unavailable. Classic menu is still available."),
@@ -90,15 +90,15 @@ public sealed partial class App
             cfg.CopyFilesInClipboardAfterConversion=copy.IsOn;
             cfg.CloseMode=bg.IsOn?"Background":"Ask";cfg.DisplayPresetIcons=icons.IsOn;
             cfg.HardwareAccelerationMode=Enum.Parse<Helpers.HardwareAccelerationMode>((string)hw.SelectedItem);
+            Persist();
             if(resize)center.Resize(cfg.MaximumNumberOfSimultaneousConversions);
-            Apply(cfg);
         });
         // Do not read unrelated editors or rebuild controls during a Thumb transition.
         compact.Toggled+=(_,_)=>{
             if(compact.IsOn==cfg.CompactMenu)return;
             bool previous=cfg.CompactMenu;
             cfg.CompactMenu=compact.IsOn;
-            try{ApplyCompact(cfg);}
+            try{Persist(true);}
             catch(Exception ex){
                 cfg.CompactMenu=previous;
                 compact.IsOn=previous;
@@ -152,32 +152,32 @@ public sealed partial class App
             detail.Children.Insert(0,Row(bar,order));
             bar.Children.Add(Button(L("保存预设","Save preset"),()=>Try(()=>{
                 string full=name.Text.Trim();
-                if(string.IsNullOrWhiteSpace(full)||full.IndexOfAny(['\t','\n','\r','"'])>=0||cfg.ConversionPresets.Any(x=>x!=p&&x.FullName==full))throw new Exception(L("预设名无效或重复","Invalid or duplicate preset name"));
+                if(!ValidName(full)||cfg.ConversionPresets.Any(x=>x!=p&&x.FullName==full))throw new Exception(L("预设名无效或重复","Invalid or duplicate preset name"));
                 var item=new ConversionPreset(full,Enum.Parse<OutputType>((string)format.SelectedItem),types.Text.ToLowerInvariant().Split([',',' '],StringSplitOptions.RemoveEmptyEntries))
                     {FullName=full,OutputFileNameTemplate=template.Text,InputPostConversionAction=Enum.Parse<InputPostConversionAction>((string)action.SelectedItem)};
                 foreach(var pair in readOptions().Settings)item.SetSettingsValue(pair.Key,pair.Value);
                 item.OnDeserializationComplete();
                 if(item.InputTypes.Count==0)throw new Exception(L("需要兼容的输入类型","Add a compatible input type"));
                 if(create)cfg.ConversionPresets.Add(item);else cfg.ConversionPresets[cfg.ConversionPresets.IndexOf(p)]=item;
-                Apply(cfg);list.SelectedItem=item;
+                Persist();list.SelectedItem=item;
             }),true));
             if(create)return;
             void Move(int delta){
                 var pos=cfg.ConversionPresets.IndexOf(p);
                 if(pos+delta<0||pos+delta>=cfg.ConversionPresets.Count)return;
-                cfg.ConversionPresets.Move(pos,pos+delta);Apply(cfg);list.SelectedItem=p;
+                cfg.ConversionPresets.Move(pos,pos+delta);Persist();list.SelectedItem=p;
             }
             bar.Children.Add(Button(L("复制","Copy"),()=>Edit(new ConversionPreset(p.ShortName+L(" 副本"," copy"),p),true)));
             order.Children.Add(Button(L("上移","Up"),()=>Try(()=>Move(-1))));
             order.Children.Add(Button(L("下移","Down"),()=>Try(()=>Move(1))));
             bar.Children.Add(Button(L("删除预设","Delete preset"),async ()=>{
                 var dlg=new ContentDialog{XamlRoot=page.XamlRoot,Title=L("删除 ","Delete ")+p.FullName+"？",PrimaryButtonText=L("删除","Delete"),CloseButtonText=L("返回","Back")};
-                if(await dlg.ShowAsync()==ContentDialogResult.Primary)Try(()=>{cfg.ConversionPresets.Remove(p);Apply(cfg);Render(2);});
+                if(await dlg.ShowAsync()==ContentDialogResult.Primary)Try(()=>{cfg.ConversionPresets.Remove(p);Persist();Render(2);});
             }));
         }
         list.SelectionChanged+=(_,_)=>{if(list.SelectedItem is ConversionPreset p)Try(()=>Edit(p,false));};
         page.Children.Add(Row(Button(L("新建预设","New preset"),()=>Edit(new ConversionPreset(L("新预设","New preset"),OutputType.Png,"jpg"){OutputFileNameTemplate="(p)(f)"},true),true),
-            Button(L("导入 XML","Import XML"),async ()=>{var paths=await Pick(true);Try(()=>{foreach(var f in paths)cfg.Merge(service.Read(f));Apply(cfg);Render(2);});}),
+            Button(L("导入 XML","Import XML"),async ()=>{var paths=await Pick(true);Try(()=>{var imports=paths.Select(service.Read).ToArray();foreach(var item in imports)cfg.Merge(item);Persist();Render(2);});}),
             Button(L("导出设置","Export settings"),async ()=>{
                 var p=new FileSavePicker{SuggestedFileName="FileConverter"};InitializeWithWindow.Initialize(p,WindowNative.GetWindowHandle(main));
                 p.FileTypeChoices.Add("XML",new List<string>{".xml"});

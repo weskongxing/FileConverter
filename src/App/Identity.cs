@@ -37,5 +37,14 @@ internal static class Identity
         var options=new AddPackageOptions{ExternalLocationUri=new Uri(AppContext.BaseDirectory)};
         var result=await manager.AddPackageByUriAsync(new Uri(Path.Combine(AppContext.BaseDirectory,"Identity.msix")),options);
         if(result.ExtendedErrorCode!=null)throw new InvalidOperationException(result.ErrorText,result.ExtendedErrorCode);
+        const string devPublisher="CN=weskongxing.FileConverter";
+        if(ShellIdentity.Publisher==devPublisher || Registered()!=true)return;
+        var parent=Directory.GetParent(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory))?.FullName;
+        foreach(var old in manager.FindPackagesForUser("", "weskongxing.FileConverter",devPublisher)){
+            var oldRoot=old.EffectiveExternalLocation?.Path;
+            if(oldRoot==null || !string.Equals(Path.TrimEndingDirectorySeparator(oldRoot),parent,StringComparison.OrdinalIgnoreCase))continue;
+            var removal=await manager.RemovePackageAsync(old.Id.FullName);
+            if(removal.ExtendedErrorCode!=null)throw new InvalidOperationException(removal.ErrorText,removal.ExtendedErrorCode);
+        }
     }
 }

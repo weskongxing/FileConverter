@@ -62,7 +62,7 @@ public sealed class Work
                     {
                         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                         var sta=new Thread(() => {
-                            try { Run(); finished.TrySetResult(); }
+                            try { try { Run(); } finally { ((ConversionJob_Office)Job).CleanupOffice(); } finished.TrySetResult(); }
                             catch(Exception ex) { finished.TrySetException(ex); }
                         }) { IsBackground=true, Name="Office conversion" };
                         sta.SetApartmentState(ApartmentState.STA);

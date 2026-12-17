@@ -12,7 +12,7 @@ $env:FC_TEST_HOME=[IO.Directory]::CreateDirectory((Join-Path $env:TEMP ("fc-focu
 $probe=[IO.Directory]::CreateDirectory("$env:FC_TEST_HOME/selection").FullName
 $file=Join-Path $probe 'FC-menu-probe-5271.png'
 Copy-Item Installer/Identity/Logo.png $file
-$extension=Join-Path (Split-Path $Exe) 'FileConverterShell.dll'
+$extension=Join-Path (Split-Path $Exe) 'App/FileConverterShell.dll'
 & "$PSScriptRoot/Explorer.cmd"
 if($LASTEXITCODE){throw 'Explorer test compilation failed'}
 & "$PSScriptRoot/Shell.cmd" build
@@ -20,7 +20,7 @@ if($LASTEXITCODE){throw 'Shell test compilation failed'}
 $shell=New-Object -ComObject Shell.Application
 Start-Process explorer.exe -WindowStyle Hidden -ArgumentList ('"'+$probe+'"')
 $proc=Start-Process $Exe -WindowStyle Hidden -ArgumentList '--settings' -PassThru
-$child=Join-Path (Split-Path $Exe) 'FileConverter.App.exe'
+$child=Join-Path (Split-Path $Exe) 'App\FileConverter.App.exe'
 if((Test-Path $child) -and $Exe -ne $child){
     if(!$proc.WaitForExit(15000) -or $proc.ExitCode){throw 'Lite launcher failed'}
     $started=$proc.StartTime

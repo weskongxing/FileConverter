@@ -60,10 +60,10 @@ try{
   $installed=$variant
   if($Upgrade120 -and (Test-Path "$legacy/FileConverter.exe")){throw "Old executable remains"}
   foreach($component in 'coreclr.dll','hostfxr.dll','hostpolicy.dll','System.Private.CoreLib.dll'){
-     if((Test-Path "$root/$component") -ne ($variant -eq 'Full')){throw "Wrong runtime in $variant ($component)"}
+     if((Test-Path "$root/App/$component") -ne ($variant -eq 'Full')){throw "Wrong runtime in $variant ($component)"}
   }
-  if((Test-Path "$root/FileConverter.App.exe") -ne ($variant -eq 'Lite')){throw 'Incorrect launcher'}
-  $pri=if($variant -eq 'Lite'){'FileConverter.App.pri'}else{'FileConverter.pri'}
+  if(!(Test-Path "$root/App/FileConverter.App.exe")){throw 'Incorrect launcher'}
+  $pri='App/FileConverter.App.pri'
   if(!(Test-Path "$root/$pri")){throw "Missing resource index $pri"}
   $files=Get-ChildItem $root -File -Recurse
   "$variant files=$($files.Count) bytes=$(($files | Measure-Object Length -Sum).Sum)"
@@ -76,7 +76,7 @@ try{
   if(!$ClassicOnly -and [Environment]::OSVersion.Version.Build -ge 22000 -and !(Get-AppxPackage -Name $package)){throw "Missing modern identity"}
   if($ClassicOnly -and (Get-AppxPackage -Name $package)){throw 'Unexpected registration'}
   foreach($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll'){
-    if(!(Test-Path "$root/$dll")){throw "Missing $dll"}
+    if(!(Test-Path "$root/App/$dll")){throw "Missing $dll"}
   }
   if($TestMenu){
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/Compact.ps1" -Exe "$root\FileConverter.exe"

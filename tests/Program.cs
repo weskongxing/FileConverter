@@ -15,6 +15,18 @@ var cfg=Path.Combine(dir,"settings.xml");
 SettingsService.Save(settings,cfg);
 var restored=service.Read(cfg);
 Check(settings.ConversionPresets.Count>10 && settings.ConversionPresets.Select(x=>x.FullName).SequenceEqual(restored.ConversionPresets.Select(x=>x.FullName)),"XML "+settings.ConversionPresets.Count);
+Check(SettingsService.Chinese("System","zh-CN") && !SettingsService.Chinese("System","zh-TW") &&
+    !SettingsService.Chinese("System","fr-FR") && !SettingsService.Chinese("en","zh-CN"),"language fallback");
+Check(!SettingsService.ValidName(@"x\y") && SettingsService.ValidName("Group/name"),"shell name agreement");
+var future=Path.Combine(dir,"future.xml");
+File.WriteAllText(future,"<Settings SerializationVersion=\"5\" />");
+try{service.Read(future);throw new Exception("Future version accepted");}
+catch(SettingsService.UnsupportedSettingsVersion){Check(File.ReadAllText(future).Contains("\"5\""),"future config protected");}
+File.WriteAllText(future,"<Settings />");
+Check(service.Read(future).SerializationVersion==Settings.Version,"unversioned migration");
+var clone=SettingsService.Snapshot(settings);
+clone.ConversionPresets.Clear();
+Check(settings.ConversionPresets.Count>10,"independent snapshot");
 settings.CompactMenu=false;
 SettingsService.Apply(settings);
 var index=Path.Combine(dir,"menu.tsv");
@@ -47,7 +59,21 @@ if(args.FirstOrDefault()=="--office")
         await queue.Submit(work).WaitAsync(TimeSpan.FromSeconds(40));
         Console.WriteLine("OFFICE "+file+" "+work.Status);
         if(work.Status!="完成") Environment.ExitCode=1;
+        var images=new Work(new ConversionPreset("Pages",OutputType.Png,SettingsService.Extension(file)),file);
+        await queue.Submit(images).WaitAsync(TimeSpan.FromSeconds(90));
+        Check(images.Status=="完成" && images.Job.Outputs.Length==(file.EndsWith(".xlsx")?3:1),"Office pages "+images.Status);
     }
+    var parallel=new TaskCenter(2);
+    var pair=new[]{"input.xlsx","input.docx"}.Select(name=>{
+        var source=Path.Combine(args[1],name);
+        var folder=Directory.CreateDirectory(Path.Combine(dir,Path.GetExtension(name)[1..])).FullName;
+        var duplicate=Path.Combine(folder,"shared"+Path.GetExtension(name));
+        File.Copy(source,duplicate);
+        return new Work(new ConversionPreset("Pages",OutputType.Png,SettingsService.Extension(duplicate)),duplicate);
+    }).ToArray();
+    await Task.WhenAll(pair.Select(parallel.Submit)).WaitAsync(TimeSpan.FromSeconds(120));
+    Check(pair.All(w=>w.Status=="完成" && w.Job.Outputs.All(File.Exists)) &&
+        pair[0].Job.Outputs.Length==3 && pair[1].Job.Outputs.Length==1,"concurrent same-name Office exports");
     return;
 }
 var bmp=Path.Combine(dir,"中文 sample.bmp");
@@ -209,3 +235,21 @@ var unsafePreset=new ConversionPreset("test",OutputType.Png,"bmp"){InputPostConv
 var bad=new Work(unsafePreset,broken);await center.Submit(bad);
 Check(bad.Status.StartsWith("失败")&&File.ReadAllText(broken)=="invalid","invalid file preserved");
 Check(fails.Count==0,"17 formats");
+
+var split=new ConversionPreset("rollback",OutputType.Png,"pdf"){OutputFileNameTemplate="(p)(f)-(n:i)",InputPostConversionAction=InputPostConversionAction.Delete};
+var rollbackInput=Path.Combine(dir,"rollback.pdf");File.Copy(document,rollbackInput);
+var collision=new FailedPublish(split,rollbackInput);
+collision.PrepareConversion();
+var blocked=split.GenerateOutputFilePath(rollbackInput,2,2);
+var firstOutput=split.GenerateOutputFilePath(rollbackInput,1,2);
+Check(blocked!=firstOutput,"distinct rollback targets");
+Directory.CreateDirectory(blocked);
+collision.StartConversion();
+Check(collision.State==FileConverter.ConversionJobs.ConversionState.Failed && File.Exists(rollbackInput) &&
+    !File.Exists(firstOutput) && !Directory.EnumerateFiles(dir,".fc-*").Any(),"partial publish rolled back");
+
+sealed class FailedPublish(ConversionPreset preset,string input) : FileConverter.ConversionJobs.ConversionJob(preset,input)
+{
+    protected override int GetOutputFilesCount()=>2;
+    protected override void Convert(){foreach(var path in Outputs)File.WriteAllText(path,"test");}
+}

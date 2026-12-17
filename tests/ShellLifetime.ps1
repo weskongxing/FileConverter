@@ -1,5 +1,7 @@
 param([Parameter(Mandatory)][string]$Exe,[int]$Cycles=3)
 $ErrorActionPreference='Stop'
+$child=Join-Path (Split-Path $Exe) 'App/FileConverter.App.exe'
+if(Test-Path $child){$Exe=$child}
 # Use the real registered surrogate without invoking a command or touching personal settings.
 Add-Type @'
 using System;

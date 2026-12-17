@@ -2,6 +2,10 @@
 
 ## 1.0.0 · 2026-12-17
 
+- Group the runtime under App, keep English and Simplified Chinese satellite resources, and retain native XAML lookup paths.
+- Count actual exported Office pages, isolate temporary documents and roll back partially published outputs.
+- Protect newer and damaged settings, limit request waits and defer shell registration until MSI commit.
+- Compare unsigned and returned payloads and allow checked recovery of interrupted draft uploads.
 - Display version 1.0.0 in the app and installer. Internal upgrade version 1.3.0 preserves ordering.
 
 ## 1.2.9 · 2026-12-17

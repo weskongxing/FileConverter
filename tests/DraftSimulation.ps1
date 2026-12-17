@@ -55,6 +55,17 @@ try{
     ./Installer/ReleaseDraft.ps1 Upload
     if(!$draft.draft -or $uploads.Count -ne 3){throw 'Premature publication or incomplete draft'}
     $expected=(Get-FileHash dist/SHA256SUMS.txt).Hash
+    $env:RECOVERY_SHA256=$expected
+    foreach($count in 1,2,3){
+        $draft.assets=@($draft.assets | Select-Object -First $count)
+        foreach($k in @($uploads.Keys)){if([int]$k -gt $count){$uploads.Remove($k)}}
+        $original=$draft.assets[0].digest
+        $draft.assets[0].digest='bad'
+        try{./Installer/ReleaseDraft.ps1 Resume;throw 'Wrong file accepted'}catch{if($_.Exception.Message -ne 'Existing asset mismatch'){throw}}
+        $draft.assets[0].digest=$original
+        ./Installer/ReleaseDraft.ps1 Resume
+        if(!$draft.draft -or $uploads.Count -ne 3){throw 'Resume failed'}
+    }
     Rename-Item dist uploaded
     $env:ACCEPTED_SHA256='0'*64
     try{./Installer/ReleaseDraft.ps1 Publish;throw 'Bad digest accepted'}catch{if($_.Exception.Message -ne 'Unreviewed checksums'){throw}}

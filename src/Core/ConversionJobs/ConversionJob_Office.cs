@@ -55,6 +55,49 @@ namespace FileConverter.ConversionJobs
             }
         }
 
+        private System.IO.DirectoryInfo workspace;
+        private string pdf;
+        protected abstract void ExportPdf(string destination);
+
+        protected override int GetOutputFilesCount()
+        {
+            if (ConversionPreset.OutputType == OutputType.Pdf) return 1;
+            workspace = System.IO.Directory.CreateTempSubdirectory("FileConverter-");
+            pdf = System.IO.Path.Combine(workspace.FullName, "document.pdf");
+            ExportPdf(pdf);
+            ReleaseOfficeApplicationInstanceIfNeeded();
+            return ConversionJob_ImageMagick.PdfPages(pdf, Cancellation);
+        }
+
+        protected override void Convert()
+        {
+            if (pdf == null)
+            {
+                ExportPdf(OutputFilePath);
+                ReleaseOfficeApplicationInstanceIfNeeded();
+                return;
+            }
+            var preset = new ConversionPreset("Pdf to image", ConversionPreset, "pdf");
+            var render = ConversionJobFactory.Create(preset, pdf);
+            render.PropertyChanged += (_, _) => { Progress = render.Progress; UserState = render.UserState; };
+            render.PrepareConversion(OutputFilePaths);
+            if (render.State == ConversionState.Ready) render.StartConversion();
+            if (render.State != ConversionState.Done) ConversionFailed(render.ErrorMessage);
+        }
+
+        internal void CleanupOffice()
+        {
+            try { ReleaseOfficeApplicationInstanceIfNeeded(); }
+            finally
+            {
+                if (workspace != null)
+                {
+                    try { System.IO.File.Delete(pdf); workspace.Delete(); }
+                    catch (System.Exception ex) { Diagnostics.Debug.Log(ex.Message); }
+                }
+            }
+        }
+
         protected override void OnConversionFailed()
         {
             base.OnConversionFailed();

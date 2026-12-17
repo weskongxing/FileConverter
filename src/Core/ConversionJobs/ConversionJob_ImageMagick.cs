@@ -38,22 +38,18 @@ namespace FileConverter.ConversionJobs
             }
         }
 
-        protected override int GetOutputFilesCount()
+        internal static int PdfPages(string path, System.Threading.CancellationToken token)
         {
-            if (System.IO.Path.GetExtension(this.InputFilePath).ToLowerInvariant() == ".pdf")
-            {
-                using (MagickImageCollection images = new MagickImageCollection())
-                {
-                    MagickReadSettings settings = new MagickReadSettings();
-                    settings.Density = new Density(12, 12);
-                    images.Read(this.InputFilePath, settings);
-
-                    return images.Count;
-                }
-            }
-
-            return 1;
+            token.ThrowIfCancellationRequested();
+            using var file = System.IO.File.OpenRead(path);
+            using var stream = System.IO.WindowsRuntimeStreamExtensions.AsRandomAccessStream(file);
+            var pdf = Windows.Data.Pdf.PdfDocument.LoadFromStreamAsync(stream).AsTask(token).GetAwaiter().GetResult();
+            return pdf.PageCount > 0 ? checked((int)pdf.PageCount) : throw new System.IO.InvalidDataException("Empty PDF");
         }
+
+        protected override int GetOutputFilesCount() =>
+            System.IO.Path.GetExtension(InputFilePath).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
+                ? PdfPages(InputFilePath, Cancellation) : 1;
 
         protected override void Convert()
         {
