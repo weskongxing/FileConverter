@@ -1,5 +1,9 @@
 # Change Log
 
+## 1.0.0 · 2026-12-17
+
+- Display version 1.0.0 in the app and installer. Internal upgrade version 1.3.0 preserves ordering.
+
 ## 1.2.9 · 2026-12-17
 
 - Disable Windows Installer Restart Manager integration for installs, upgrades, repairs, removals and scope changes. Suppress automatic reboots and keep the restart prompt when files are in use.

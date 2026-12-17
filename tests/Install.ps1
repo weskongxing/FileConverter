@@ -1,7 +1,7 @@
 ﻿param([int]$CancelAt=0,[switch]$Upgrade120,[switch]$ClassicOnly,[ValidateSet('Full','Lite')][string]$Edition='Full',[switch]$SwitchEdition,[switch]$TestMenu,[switch]$Interactive,[switch]$CustomPath,[switch]$Machine)
 $ErrorActionPreference='Stop'
 $version=([xml](Get-Content Installer/Identity/AppxManifest.xml -Raw)).Package.Identity.Version
-$release=$version -replace '\.0$',''
+$release=([xml](Get-Content "$PSScriptRoot/../version.xml" -Raw)).Version.Latest.Display
 $root=Join-Path $env:LOCALAPPDATA 'Programs/FileConverter'
 $destination=''
 if($Machine){

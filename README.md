@@ -1,8 +1,14 @@
 # File Converter
 
-基于 [Tichau/FileConverter](https://github.com/Tichau/FileConverter) 的独立开发版，基线为 `5dce6c0`。面向 Windows 10 1809 及以上、Windows 11 x64。当前验证范围和已知差异见 [测试记录](VALIDATION.zh-CN.md)。
+基于 [Tichau/FileConverter](https://github.com/Tichau/FileConverter) 的独立版本，基线为 `5dce6c0`。面向 Windows 10 1809 及以上、Windows 11 x64。当前验证范围和已知差异见 [测试记录](VALIDATION.zh-CN.md)。
 
 本项目从 0.1.0 开始独立编号。早期 2.2.x 测试安装包的版本号较高，安装程序会阻止直接降级。可使用独立解压目录运行，先退出先前启动的同身份实例。保留 2.2.x 的用户配置和原有预设。
+
+## 1.0.0
+
+发布版本为 1.0.0。为兼容 1.2.x 开发版的原位升级，Windows Installer 和扩展包的内部升级版本为 1.3.0 和 1.3.0.0。
+
+构建前在仓库根目录执行 `./Installer/RestoreMiddleware.ps1`。脚本从固定上游提交恢复运行依赖并验证 SHA-256。已有文件校验通过时无需联网。
 
 ## 安装版本
 
@@ -28,7 +34,7 @@ Windows 11 现代菜单直接列出适用的转换预设，排列、滚动及显
 
 0.1.4 起，MSI 安装主程序时无需启动 WinUI 窗口。开发包在 Windows 11 环境尝试注册现代菜单，失败时仍会安装经典菜单。可在设置中查看注册提示并重试。安装程序不会自动启用开发者模式。
 
-运行 `FileConverter-1.2.9-Lite-Setup-x64.exe` 或 `FileConverter-1.2.9-Full-Setup-x64.exe`。安装程序禁用 Windows Installer 的重启管理器交互，避免自动关闭资源管理器。若安装完成后提示重启，请先保存工作再手动重启 Windows。安装窗口显示当前版本与三种安装方式。检测到相同版本和类型时可直接启动或修复安装。Windows Installer 忙碌时每两秒重试，最长等待五分钟，等待时可以取消。安装进度按解包字节数、MSI 文件操作和注册阶段加权显示。安装完成后在桌面和开始菜单创建 File Converter 快捷方式。安装中只显示取消按钮。取消请求由 Windows Installer 在提交前处理，压缩或注册过程中可能需要等当前操作完成。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
+运行 `FileConverter-1.0.0-Lite-Setup-x64.exe` 或 `FileConverter-1.0.0-Full-Setup-x64.exe`。安装程序禁用 Windows Installer 的重启管理器交互，避免自动关闭资源管理器。若安装完成后提示重启，请先保存工作再手动重启 Windows。安装窗口显示当前版本与三种安装方式。检测到相同版本和类型时可直接启动或修复安装。Windows Installer 忙碌时每两秒重试，最长等待五分钟，等待时可以取消。安装进度按解包字节数、MSI 文件操作和注册阶段加权显示。安装完成后在桌面和开始菜单创建 File Converter 快捷方式。安装中只显示取消按钮。取消请求由 Windows Installer 在提交前处理，压缩或注册过程中可能需要等当前操作完成。点击安装后，程序在后台静默调用 Windows Installer，并通过无控制台的辅助程序压缩文件和注册菜单。出现错误时可从界面查看日志。退出时清理临时安装包。支持 `/quiet` 静默安装、`/classic-only` 仅安装经典菜单和 `/uninstall` 卸载。详细日志位于 `%TEMP%\FileConverter-*.log`，现代菜单注册异常记录在 `%TEMP%\FileConverter-Registration.log`。
 
 ## 输出和历史
 

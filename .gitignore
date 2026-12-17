@@ -201,3 +201,10 @@ Certificate/*
 /src/Shell/*.exp
 /src/Shell/*.lib
 /artifacts/
+
+# Restored by Installer/RestoreMiddleware.ps1
+/Middleware/Ripper.dll
+/Middleware/ffmpeg/ffmpeg.exe
+/Middleware/gs/gsdll64.dll
+/Middleware/gs/gswin64c.exe
+/Middleware/yeti.mmedia.dll

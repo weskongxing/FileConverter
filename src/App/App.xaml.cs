@@ -23,6 +23,7 @@ using static FileConverter.Services.SettingsService;
 namespace Fluent;
 public sealed partial class App : Application
 {
+    static string DisplayVersion=>System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(App).Assembly.Location).ProductVersion;
     readonly SettingsService service=new();
     Settings cfg;
     TaskCenter center;
@@ -96,7 +97,7 @@ public sealed partial class App : Application
         }
         var argv=Environment.GetCommandLineArgs();
         if(argv.Length==2 && argv[1]=="--version"){
-            Console.WriteLine(typeof(App).Assembly.GetName().Version);Exit();return;
+            Console.WriteLine(DisplayVersion);Exit();return;
         }
         if(argv.Length==2 && argv[1] is "--register-shell-extension" or "--unregister-shell-extension")
         {

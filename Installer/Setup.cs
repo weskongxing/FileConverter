@@ -593,7 +593,7 @@ internal sealed class Wizard : Form
             for(int i=0;i<3;i++)g.DrawEllipse(pen,S(350+42*i),S(-66),S(210),S(210));
         LogoArt.Draw(g,logo,new Rectangle(S(34),S(24),S(64),S(64)));
         Draw(g,"File Converter",116,26,370,38,19,ink,true);
-        Draw(g,Edition+"    ·    "+Assembly.GetExecutingAssembly().GetName().Version.ToString(3)+"    ·    Windows x64",117,66,370,28,10,muted,false);
+        Draw(g,Edition+"    ·    "+Application.ProductVersion+"    ·    Windows x64",117,66,370,28,10,muted,false);
         Draw(g,heading,34,137,468,38,16,ink,true);
         Draw(g,detail,34,183,468,68,11,muted,false);
         if(uninstall && !busy && !finished)Draw(g,global.Checked?L("所有用户","All users"):L("仅对当前用户生效","For the current user"),34,254,468,28,10,muted,false);

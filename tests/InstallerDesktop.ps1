@@ -2,6 +2,9 @@
 $ErrorActionPreference='Stop'
 # Read the embedded MSI without installing or invoking any custom action.
 $setup=[Reflection.Assembly]::LoadFile((Resolve-Path $Exe).Path)
+$display=([xml](Get-Content "$PSScriptRoot/../version.xml" -Raw)).Version.Latest.Display
+if((Get-Item $Exe).VersionInfo.ProductVersion -cne $display){throw 'Incorrect setup display version'}
+"PASS display version = $display"
 $msi=Join-Path $env:TEMP ("fc-desktop-"+[Guid]::NewGuid()+".msi")
 $stream=$setup.GetManifestResourceStream('FileConverter.msi')
 try{

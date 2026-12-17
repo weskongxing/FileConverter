@@ -10,9 +10,10 @@ try {
  $payload=$PayloadName+$Edition
  $dir="bin\$payload"
  $version=([xml](Get-Content Identity/AppxManifest.xml -Raw)).Package.Identity.Version
- $release=$version -replace '\.0$',''
+ $release=([xml](Get-Content "$PSScriptRoot/../version.xml" -Raw)).Version.Latest.Display
  $compiler="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
  Set-Content bin\SetupVersion.cs ('[assembly: System.Reflection.AssemblyVersion("'+$version+'")]') -Encoding ASCII
+ Add-Content bin\SetupVersion.cs ('[assembly: System.Reflection.AssemblyInformationalVersion("'+$release+'")]') -Encoding ASCII
  if(!$SkipPublish){
     $common=@('publish','../src/App','-c','Release','-r','win-x64','-p:DisableTransitiveFrameworkReferenceDownloads=true','-p:WindowsAppSDKSelfContained=true')
     dotnet @common --self-contained true -p:PublishTrimmed=false --artifacts-path ../artifacts/packFull -o $full

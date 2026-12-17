@@ -194,7 +194,7 @@ public sealed partial class App
         body.Children.Add(new Image{Width=82,Height=82,Source=new Microsoft.UI.Xaml.Media.Imaging.SvgImageSource(new Uri(Path.Combine(AppContext.BaseDirectory,"Logo.svg")))});
         var name=Text("File Converter",24);
         name.HorizontalAlignment=HorizontalAlignment.Center;
-        var version=Text(typeof(App).Assembly.GetName().Version.ToString(3)+"   ·   Windows x64");
+        var version=Text(DisplayVersion+"   ·   Windows x64");
         version.HorizontalAlignment=HorizontalAlignment.Center;
         const string url="https://github.com/weskongxing/FileConverter";
         body.Children.Add(name);body.Children.Add(version);
