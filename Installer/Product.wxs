@@ -39,7 +39,7 @@
   <CustomAction Id="CheckCommit" BinaryRef="Worker" Execute="deferred" Impersonate="yes" Return="check" ExeCommand="CheckCancel [FC_CANCEL]"/>
 
   <!-- Register only on commit, after the last cancellable operation. -->
-  <CustomAction Id="AddIdentity" BinaryRef="Worker" Execute="commit" Impersonate="yes" Return="ignore"
+  <CustomAction Id="AddIdentity" BinaryRef="Worker" Execute="commit" Impersonate="yes" Return="$(var.IdentityResult)"
     ExeCommand="AddIdentity &quot;[INSTALLFOLDER]App\.&quot;"/>
   <CustomAction Id="RemoveIdentity" BinaryRef="Worker" Execute="commit" Impersonate="yes" Return="check"
     ExeCommand="RemoveIdentity &quot;[INSTALLFOLDER]App\.&quot;"/>

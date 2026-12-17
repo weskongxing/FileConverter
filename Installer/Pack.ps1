@@ -98,7 +98,8 @@ try {
  if($Stage -eq 'Msi' -and (Test-Path "$dir/DeveloperIdentity")){throw 'Development payload cannot be staged'}
  if($Stage -ne 'Setup'){
  $appPri="FileConverter.App.pri"
- & ./bin/tools/wix.exe build Product.wxs -d "PayloadName=$payload" -d "Edition=$Edition" -d "AppPri=$appPri" -arch x64 -intermediateFolder bin/obj$Edition -o bin/FileConverter-$Edition-x64.msi
+ $identityResult=if($MenuCertificate){"check"}else{"ignore"}
+ & ./bin/tools/wix.exe build Product.wxs -d "IdentityResult=$identityResult" -d "PayloadName=$payload" -d "Edition=$Edition" -d "AppPri=$appPri" -arch x64 -intermediateFolder bin/obj$Edition -o bin/FileConverter-$Edition-x64.msi
  Assert-ToolExit 'MSI'
  if($Stage -eq 'Msi'){
     $out=New-Item -ItemType Directory -Force "bin/Msi/$Edition"

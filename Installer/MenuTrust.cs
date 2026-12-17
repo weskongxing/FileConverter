@@ -5,7 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Windows.Forms;
 
-// Only the self-signed test build embeds a DER public certificate.
+// Only the identity-signed build embeds a DER public certificate.
 internal static class MenuTrust
 {
     static readonly X509Certificate2 Certificate = ReadCertificate();
@@ -34,24 +34,20 @@ internal static class MenuTrust
         }
     }
 
-    internal static bool RequiresUninstall(string directory)
+    internal static bool Enabled { get { return Certificate!=null; } }
+    internal static string Thumbprint { get { return Certificate==null?"":Certificate.Thumbprint; } }
+
+    // Only retire app-managed certificates after the new registration is verified.
+    internal static void RetirePrevious()
     {
-        if(String.IsNullOrEmpty(directory))return false;
-        string launcher=Path.Combine(directory,"FileConverter.exe");
-        if(!File.Exists(launcher))return false;
-        X509Certificate2 previous;
-        try { previous=new X509Certificate2(X509Certificate.CreateFromSignedFile(launcher)); }
-        catch(System.Security.Cryptography.CryptographicException){return false;}
-        using(previous){
-            if(previous.Subject!="CN=weskongxing.FileConverter" ||
-                (Certificate!=null && previous.Thumbprint==Certificate.Thumbprint))return false;
-            using(var store=new X509Store(StoreName.TrustedPeople,StoreLocation.LocalMachine)){
-                store.Open(OpenFlags.ReadOnly);
-                foreach(var item in store.Certificates.Find(X509FindType.FindByThumbprint,previous.Thumbprint,false))
-                    if(item.FriendlyName=="FileConverter.Menu."+previous.Thumbprint)return true;
-            }
+        if(!Enabled)return;
+        using(var store=new X509Store(StoreName.TrustedPeople,StoreLocation.LocalMachine)){
+            store.Open(OpenFlags.ReadOnly);
+            foreach(var item in store.Certificates)
+                if(item.Subject==Certificate.Subject && item.Issuer==item.Subject &&
+                   item.Thumbprint!=Thumbprint && item.FriendlyName=="FileConverter.Menu."+item.Thumbprint)
+                    Update(item,false,true);
         }
-        return false;
     }
 
     internal static DialogResult Ask(IWin32Window owner,bool zh)
@@ -73,9 +69,14 @@ internal static class MenuTrust
         if(Certificate==null)return false;
         var existing=Find();
         if(add ? existing!=null : existing==null || existing.FriendlyName!=Marker)return false;
+        return Update(Certificate,add,false);
+    }
+
+    static bool Update(X509Certificate2 target,bool add,bool rotate)
+    {
         // Recheck ownership after elevation. Never read certificate bytes from a user-writable file.
         string script=@"$ErrorActionPreference='Stop'
-$c=[Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String('"+Convert.ToBase64String(Certificate.RawData)+@"'))
+$c=[Security.Cryptography.X509Certificates.X509Certificate2]::new([Convert]::FromBase64String('"+Convert.ToBase64String(target.RawData)+@"'))
 $s=[Security.Cryptography.X509Certificates.X509Store]::new('TrustedPeople','LocalMachine')
 $s.Open('ReadWrite')
 try {
@@ -87,7 +88,12 @@ try {
         $s.Add($c)
     }elseif($old.Count -eq 1 -and $old[0].FriendlyName -ceq $marker -and
         [Convert]::ToBase64String($old[0].RawData) -ceq [Convert]::ToBase64String($c.RawData)){
-        if(Get-AppxPackage -AllUsers -Name weskongxing.FileConverter | Where-Object { $_.Publisher -eq $c.Subject }){exit 11}
+        $packages=@(Get-AppxPackage -AllUsers -Name weskongxing.FileConverter | Where-Object { $_.Publisher -eq $c.Subject })
+        if("+(rotate?"$true":"$false")+@"){
+            if($packages.Count -ne 1){exit 11}
+            $users=@($packages[0].PackageUserInformation)
+            if($users.Count -ne 1 -or $users[0].UserSecurityId.ToString() -ne '"+System.Security.Principal.WindowsIdentity.GetCurrent().User.Value+@"'){exit 11}
+        }elseif($packages.Count){exit 11}
         $s.Remove($old[0])
     }
 }finally{$s.Close()}";
@@ -98,7 +104,7 @@ try {
             proc.WaitForExit();
             if(!add && proc.ExitCode==11)return false;
             if(add && proc.ExitCode==10 && Find()!=null)return false;
-            if(proc.ExitCode!=0 || (Find()!=null)!=add)throw new InvalidOperationException("TrustedPeople update failed.");
+            if(proc.ExitCode!=0 || (!rotate && (Find()!=null)!=add))throw new InvalidOperationException("TrustedPeople update failed.");
         }
         return true;
     }

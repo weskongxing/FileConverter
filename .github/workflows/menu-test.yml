@@ -1,35 +1,94 @@
-name: Self-signed menu test
+name: Signed Explorer identity
 on:
   workflow_dispatch:
     inputs:
-      retain_installers:
-        type: boolean
-        description: Keep both test EXEs as Actions artifacts for one day
-        default: false
+      operation:
+        type: choice
+        options: [verify, test, draft, publish]
+        default: verify
+        description: Test retains artifacts for one day. Draft and publish require explicit approval.
+      accepted_sha256:
+        type: string
+        description: Exact tested SHA256SUMS.txt digest for publication only
+        required: false
 permissions:
   contents: read
+concurrency: production-release
 jobs:
   build:
-    if: github.repository == 'weskongxing/FileConverter' && github.ref == 'refs/heads/integration'
+    if: github.repository == 'weskongxing/FileConverter' && github.ref == 'refs/heads/integration' && inputs.operation != 'publish' && inputs.accepted_sha256 == ''
     runs-on: windows-2025
+    environment: production
     timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: Sign only the common menu MSIX
+        run: ./Installer/SignMenu.ps1
+        shell: pwsh
+        env:
+          FC_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+          FC_MENU_IDENTITY: ${{ secrets.FC_MENU_IDENTITY }}
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
       - run: ./Installer/RestoreMiddleware.ps1
+      - run: dotnet run --project tests/Checks.csproj -c Release
       - run: ./Installer/BuildMenuTest.ps1
         shell: pwsh
-        env:
-          FC_RUNNER_ENVIRONMENT: ${{ runner.environment }}
-      - uses: actions/upload-artifact@v7
-        if: inputs.retain_installers
+      - uses: actions/attest@v4
+        if: inputs.operation == 'draft'
         with:
-          name: local-menu-test
-          path: menu-test/*.exe
+          subject-path: menu-test/*.exe
+      - uses: actions/upload-artifact@v7
+        if: inputs.operation == 'test' || inputs.operation == 'draft'
+        with:
+          name: menu-installers
+          path: |
+            menu-test/*.exe
+            menu-test/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+  promote:
+    needs: build
+    if: >-
+      always() && !cancelled() && github.repository == 'weskongxing/FileConverter' && github.ref == 'refs/heads/integration' &&
+      ((inputs.operation == 'draft' && needs.build.result == 'success') ||
+       (inputs.operation == 'publish' && inputs.accepted_sha256 != '' && needs.build.result == 'skipped'))
+    environment: production
+    runs-on: windows-2025
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        if: inputs.operation == 'draft'
+        with:
+          name: menu-installers
+          path: dist
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FC_IDENTITY_ONLY: '1'
+          APPROVED: ${{ vars.FC_APPROVED_SHA }}
+          RELEASE_DRAFT_ID: ${{ vars.RELEASE_DRAFT_ID }}
+          ACCEPTED_SHA256: ${{ inputs.accepted_sha256 }}
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          if($env:OPERATION -eq 'draft'){
+            ./Installer/ReleaseDraft.ps1 -Mode Check
+            ./Installer/ReleaseDraft.ps1 -Mode Upload
+          }else{
+            ./Installer/ReleaseDraft.ps1 -Mode Publish
+          }

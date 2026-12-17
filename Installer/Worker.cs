@@ -28,7 +28,13 @@ try {
     if(Test-Path -LiteralPath '.\DeveloperIdentity\AppxManifest.xml'){
         Add-AppxPackage -Register (Join-Path $root 'DeveloperIdentity\AppxManifest.xml') -ExternalLocation $root
     }else{
-        Add-AppxPackage -Path (Join-Path $root 'Identity.msix') -ExternalLocation $root
+        $file=Join-Path $root 'Identity.msix'
+        $expected='" + MenuTrust.Thumbprint + @"'
+        if($expected){
+            $sig=Get-AuthenticodeSignature -LiteralPath $file
+            if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Thumbprint -ne $expected){throw 'Invalid menu signature'}
+        }
+        Add-AppxPackage -Path $file -ExternalLocation $root
     }
     $publisher=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + subject + @"'))
     $manager=[Windows.Management.Deployment.PackageManager,Windows.Management.Deployment,ContentType=WindowsRuntime]::new()
@@ -71,6 +77,13 @@ try {
             {
                 child.WaitForExit();
                 if(child.ExitCode==0 && args[0]=="RemoveIdentity")MenuTrust.Change(false);
+                if(child.ExitCode==0 && args[0]=="AddIdentity" && MenuTrust.Enabled){
+                    try{MenuTrust.RetirePrevious();}
+                    catch(Exception ex){
+                        // Registration has committed. Preserve trust and retry cleanup on repair.
+                        try{File.WriteAllText(Path.Combine(Path.GetTempPath(),"FileConverter-Trust.log"),ex.Message);}catch(IOException){}
+                    }
+                }
                 return child.ExitCode;
             }
         }

@@ -202,16 +202,6 @@ internal static class Setup
         }
 
         bool machine=Existing(false)==null && Existing(true)!=null;
-        if(!uninstall && (MenuTrust.RequiresUninstall(Existing(false)) || MenuTrust.RequiresUninstall(Existing(true)))){
-            if(!quiet){
-                string language=CultureInfo.CurrentUICulture.Name;
-                MessageBox.Show(language=="zh-CN" || language=="zh-SG" || language=="zh-Hans" ?
-                    "已安装的测试版使用其他证书。请先卸载旧版以移除旧证书，再运行安装程序。用户设置将保留。" :
-                    "Uninstall the previous test build first to remove its certificate, then run setup again. Your settings will be kept.",
-                    "File Converter",MessageBoxButtons.OK,MessageBoxIcon.Information);
-            }
-            return 1638;
-        }
         if (quiet) return Run(classic, uninstall, null, machine, Existing(machine) ?? DefaultPath(machine));
         try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         Application.EnableVisualStyles();
@@ -268,8 +258,10 @@ internal static class Setup
             }
             if(window!=null && window.Repair)options+=" FC_REPAIR=1 REINSTALLMODE=amus";
             if(!uninstall && !classic && MenuTrust.Missing){
-                if(window==null || !window.TrustConsent)options+=" FC_CLASSIC_ONLY=1";
-                else addedTrust=MenuTrust.Change(true);
+                if(window==null || !window.TrustConsent){
+                    if(Existing(machine)!=null || switching)return 1602;
+                    options+=" FC_CLASSIC_ONLY=1";
+                }else addedTrust=MenuTrust.Change(true);
             }
             int result=Retry(InstallerBusy,delegate {
                 if(window!=null){
@@ -713,6 +705,10 @@ internal sealed class Wizard : Form
             var choice=MenuTrust.Ask(this,zh);
             if(choice==DialogResult.Cancel)return;
             TrustConsent=choice==DialogResult.Yes;
+            if(!TrustConsent && (Setup.Existing(false)!=null || Setup.Existing(true)!=null)){
+                MessageBox.Show(this,L("升级需要信任新证书，已保留当前安装。","Upgrade requires the new certificate. Your existing installation was kept."));
+                return;
+            }
             classicInstall=!TrustConsent;
         }
         choices.Visible=false;

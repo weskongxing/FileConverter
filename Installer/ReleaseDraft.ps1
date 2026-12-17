@@ -8,7 +8,11 @@ $id=$env:RELEASE_DRAFT_ID
 if($env:GITHUB_REPOSITORY -cne $repo -or $env:GITHUB_REF -cne 'refs/heads/integration' -or
     $id -notmatch '^[1-9][0-9]*$' -or $sha -cnotmatch '^[a-f0-9]{40}$' -or $env:APPROVED -cne $sha){throw 'Review repository, draft and commit'}
 $publisher=([xml](Get-Content "$PSScriptRoot/Identity/AppxManifest.xml" -Raw)).Package.Identity.Publisher
-if(!$env:SIGNPATH_SUBJECT -or $publisher -cne $env:SIGNPATH_SUBJECT -or $publisher -eq 'CN=weskongxing.FileConverter'){throw 'Review publisher first'}
+$identityOnly=$env:FC_IDENTITY_ONLY -ceq '1'
+if($identityOnly){
+    if($env:GITHUB_WORKFLOW_REF -cne "$repo/.github/workflows/menu-test.yml@refs/heads/integration" -or
+       $publisher -cne 'CN=weskongxing.FileConverter' -or $Mode -eq 'Resume'){throw 'Invalid identity-only workflow'}
+}elseif(!$env:SIGNPATH_SUBJECT -or $publisher -cne $env:SIGNPATH_SUBJECT -or $publisher -eq 'CN=weskongxing.FileConverter'){throw 'Review publisher first'}
 $v=([xml](Get-Content "$PSScriptRoot/../version.xml" -Raw)).Version.Latest.Display
 if($v -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid version'}
 $headers=@{Authorization="Bearer $env:GH_TOKEN";Accept='application/octet-stream'}
@@ -87,8 +91,12 @@ if($lines.Count -ne 2){throw 'Invalid checksums'}
 foreach($name in $names[0..1]){
     $file="dist/$name"
     if($lines -notcontains ((Get-FileHash $file).Hash+'  '+$name)){throw 'Unreviewed installer'}
-    Assert-StageSignature (Get-AuthenticodeSignature $file) $publisher
-    gh attestation verify $file -R $repo --source-digest $sha --source-ref refs/heads/integration --signer-workflow "$repo/.github/workflows/windows.yml"
+    $workflow='windows.yml'
+    if($identityOnly){
+        $workflow='menu-test.yml'
+        if((Get-AuthenticodeSignature $file).SignerCertificate){throw 'Unexpected installer signature'}
+    }else{Assert-StageSignature (Get-AuthenticodeSignature $file) $publisher}
+    gh attestation verify $file -R $repo --source-digest $sha --source-ref refs/heads/integration --signer-workflow "$repo/.github/workflows/$workflow"
     if($LASTEXITCODE){throw 'Attestation verification failed'}
 }
 $again=Read-Draft 3
